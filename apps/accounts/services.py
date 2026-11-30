@@ -1,6 +1,8 @@
-import random
+import hmac
 import logging
+import secrets
 from datetime import timedelta
+from django.db.models import F
 from django.utils import timezone
 from django.conf import settings
 from .models import OTPCode, User
@@ -10,10 +12,12 @@ logger = logging.getLogger(__name__)
 
 class OTPService:
     OTP_EXPIRY_MINUTES = 10
+    MAX_ATTEMPTS = 5  # mauvais codes tolérés avant d'invalider le code en cours
 
     @classmethod
     def generate_code(cls) -> str:
-        return str(random.randint(100000, 999999))
+        """6 chiffres tirés par un générateur cryptographique (pas `random`)."""
+        return str(100000 + secrets.randbelow(900000))
 
     @classmethod
     def create_otp(cls, phone: str) -> OTPCode:
@@ -30,13 +34,19 @@ class OTPService:
 
     @classmethod
     def find_valid(cls, phone: str, code: str):
-        """Code OTP non utilisé et non expiré pour ce numéro, sinon None."""
-        otp = (
-            OTPCode.objects.filter(phone=phone, code=code, is_used=False)
-            .order_by("-created_at")
-            .first()
-        )
-        return otp if otp and otp.is_valid() else None
+        """
+        Code OTP en cours pour ce numéro s'il correspond, sinon None.
+        Chaque mauvais code compte : au 5e, le code en cours est invalidé
+        (il faut en redemander un), ce qui rend la devinette inutile.
+        """
+        otp = OTPCode.objects.filter(phone=phone, is_used=False).order_by("-created_at").first()
+        if otp is None or not otp.is_valid():
+            return None
+        if hmac.compare_digest(otp.code, str(code)):
+            return otp
+        OTPCode.objects.filter(pk=otp.pk).update(attempts=F("attempts") + 1)
+        OTPCode.objects.filter(pk=otp.pk, attempts__gte=cls.MAX_ATTEMPTS).update(is_used=True)
+        return None
 
     @classmethod
     def _twilio_client(cls):
@@ -85,40 +95,38 @@ class OTPService:
             return False
 
     @classmethod
-    def request_otp(cls, phone: str) -> bool:
-        """
-        Génère et envoie un OTP. Ordre de priorité :
-          1. WhatsApp (si OTP_CHANNEL="whatsapp" et credentials configurés) — le moins cher
-          2. SMS (si WhatsApp échoue, ou si OTP_CHANNEL="sms")
-          3. Log uniquement (dev sans aucun credential configuré)
-        Retourne True si un canal a réussi (ou en mode dev sans credentials).
-        """
-        otp = cls.create_otp(phone)
-
-        # Toujours logger le code (utile en dev et pour debug prod)
-        logger.info(">>> OTP [%s] code=%s <<<", phone, otp.code)
-
-        has_twilio = bool(settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN)
+    def _deliver(cls, phone: str, code: str) -> bool:
+        """WhatsApp d'abord (le moins cher), puis SMS en secours. False si rien n'est parti."""
+        if not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN):
+            return False
         has_whatsapp = bool(settings.TWILIO_WHATSAPP_NUMBER and settings.TWILIO_WHATSAPP_CONTENT_SID)
-        has_sms = bool(settings.TWILIO_PHONE_NUMBER)
-
-        if has_twilio and settings.OTP_CHANNEL == "whatsapp" and has_whatsapp:
-            if cls.send_whatsapp(phone, otp.code):
+        if settings.OTP_CHANNEL == "whatsapp" and has_whatsapp:
+            if cls.send_whatsapp(phone, code):
                 return True
             logger.warning("WhatsApp OTP échoué pour %s, tentative SMS en secours.", phone)
+        return bool(settings.TWILIO_PHONE_NUMBER) and cls.send_sms(phone, code)
 
-        if has_twilio and has_sms:
-            sent = cls.send_sms(phone, otp.code)
-            if not sent and getattr(settings, "OTP_ALLOW_SMS_FAILURE", False):
-                # Mode test : le SMS a échoué (ex. numéro non vérifié en trial Twilio)
-                # mais l'OTP est valide et lisible dans les logs → on ne bloque pas.
-                logger.warning("SMS non envoyé à %s — accepté (OTP_ALLOW_SMS_FAILURE).", phone)
-                return True
-            return sent
-
-        # Aucun credential configuré : mode dev, OTP visible en console uniquement
-        logger.warning("Twilio non configuré — OTP affiché en console uniquement.")
-        return True
+    @classmethod
+    def request_otp(cls, phone: str) -> bool:
+        """
+        Génère et envoie un OTP. Retourne True si le code est parti.
+        Le code n'apparaît JAMAIS dans les logs, sauf :
+          - en DEBUG (développement local) ;
+          - en mode test explicite OTP_ALLOW_SMS_FAILURE=1, quand l'envoi échoue
+            (trial Twilio) : à ne jamais activer en production.
+        """
+        otp = cls.create_otp(phone)
+        if settings.DEBUG:
+            logger.info(">>> OTP [%s] code=%s (DEBUG uniquement) <<<", phone, otp.code)
+        if cls._deliver(phone, otp.code):
+            return True
+        if settings.DEBUG:
+            return True  # développement : le code se lit dans la console
+        if getattr(settings, "OTP_ALLOW_SMS_FAILURE", False):
+            logger.warning("OTP non envoyé à %s (mode test OTP_ALLOW_SMS_FAILURE) : code=%s", phone, otp.code)
+            return True
+        logger.error("OTP non envoyé à %s : canal indisponible.", phone)
+        return False
 
 
 class AuthService:

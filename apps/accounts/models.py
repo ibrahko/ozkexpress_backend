@@ -106,6 +106,7 @@ class OTPCode(models.Model):
     phone = models.CharField(max_length=20, db_index=True)
     code = models.CharField(max_length=6)
     is_used = models.BooleanField(default=False)
+    attempts = models.PositiveSmallIntegerField(default=0, help_text="Mauvais codes saisis")
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 

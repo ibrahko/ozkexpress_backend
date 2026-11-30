@@ -6,7 +6,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 
 from core.throttles import (
-    LoginPhoneThrottle, LoginThrottle, OtpRequestThrottle, OtpVerifyThrottle,
+    LoginPhoneThrottle, LoginThrottle, OtpRequestPhoneThrottle, OtpRequestThrottle, OtpVerifyThrottle,
 )
 from .models import UserAddress
 from .serializers import (
@@ -30,7 +30,8 @@ class RequestOTPView(generics.GenericAPIView):
     """
     serializer_class = PhoneSerializer
     permission_classes = [AllowAny]
-    throttle_classes = [OtpRequestThrottle]
+    # Par adresse IP, et par numéro (évite d'inonder une victime de SMS facturés)
+    throttle_classes = [OtpRequestThrottle, OtpRequestPhoneThrottle]
 
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
@@ -68,8 +69,12 @@ class VerifyOTPView(generics.GenericAPIView):
         user_type = serializer.validated_data["user_type"]
         otp = serializer.validated_data["otp"]
 
-        # Consommer l'OTP
-        otp.consume()
+        # Consommer l'OTP (refusé si une autre requête vient de l'utiliser)
+        if not otp.consume():
+            return Response(
+                {"detail": "Code OTP déjà utilisé. Demandez-en un nouveau."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # Récupérer ou créer l'utilisateur
         user, is_new = AuthService.get_or_create_user(phone, user_type)

@@ -96,6 +96,7 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     "user": "10000/hour",
     "courier_location": "120/minute",
     "otp_verify": "20/minute",
+    "otp_request_phone": "10/hour",
     "login": "10/minute",
     "login_phone": "20/hour",
     "otp_request": "10/minute",
@@ -103,10 +104,10 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     "service_create": "60/minute",
 }
 
-# Mode test : ne pas bloquer l'inscription si le SMS échoue (trial Twilio :
-# seuls les numéros vérifiés reçoivent les SMS ; le code OTP reste lisible
-# dans les logs Railway). Mettre OTP_ALLOW_SMS_FAILURE=0 en production.
-OTP_ALLOW_SMS_FAILURE = os.environ.get("OTP_ALLOW_SMS_FAILURE", "1") == "1"
+# Mode test (trial Twilio : seuls les numéros vérifiés reçoivent les SMS).
+# Activé avec OTP_ALLOW_SMS_FAILURE=1, un envoi raté est accepté et le code est
+# écrit dans les logs Railway. Désactivé par défaut : jamais en production.
+OTP_ALLOW_SMS_FAILURE = os.environ.get("OTP_ALLOW_SMS_FAILURE", "0") == "1"
 
 # Sécurité
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", SECRET_KEY)

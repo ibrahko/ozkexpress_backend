@@ -212,6 +212,7 @@ REST_FRAMEWORK = {
         "user": "1000/hour",
         "courier_location": "60/minute",
         "otp_verify": "5/minute",
+        "otp_request_phone": "5/hour",
         "login": "5/minute",
         "login_phone": "10/hour",
         "otp_request": "3/minute",
@@ -264,6 +265,10 @@ TWILIO_PHONE_NUMBER = env("TWILIO_PHONE_NUMBER", default="")
 #   (variable {{1}} = code OTP ; bouton "Copy code" géré automatiquement par Meta)
 TWILIO_WHATSAPP_NUMBER = env("TWILIO_WHATSAPP_NUMBER", default="")
 TWILIO_WHATSAPP_CONTENT_SID = env("TWILIO_WHATSAPP_CONTENT_SID", default="")
+
+# Numéros acceptés : normalisés en E.164, pays desservis uniquement (codes ISO).
+PHONE_DEFAULT_REGION = env("PHONE_DEFAULT_REGION", default="ML")
+PHONE_ALLOWED_REGIONS = env.list("PHONE_ALLOWED_REGIONS", default=["ML"])
 
 # Canal d'envoi de l'OTP : "whatsapp" (recommandé, moins cher) ou "sms".
 # Si le canal WhatsApp échoue (utilisateur sans WhatsApp, etc.), on retente en SMS.

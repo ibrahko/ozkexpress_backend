@@ -5,11 +5,14 @@ from .enums import UserType
 
 
 def clean_phone(value: str) -> str:
-    """Garde uniquement les chiffres et le « + » ; refuse un numéro trop court."""
-    cleaned = "".join(c for c in value if c.isdigit() or c == "+")
-    if len(cleaned) < 8:
-        raise serializers.ValidationError("Numéro de téléphone invalide.")
-    return cleaned
+    """Numéro au format international (+223…) ; refuse les numéros invalides ou étrangers."""
+    from core.phone import normalize_phone
+    try:
+        return normalize_phone(value)
+    except ValueError:
+        raise serializers.ValidationError(
+            "Numéro de téléphone invalide : saisissez un numéro malien (ex. 76 12 34 56)."
+        )
 
 
 def has_password(user) -> bool:
@@ -29,9 +32,13 @@ class OTPVerifySerializer(serializers.Serializer):
     """Vérification du code OTP."""
     phone = serializers.CharField(max_length=20)
     code = serializers.CharField(max_length=6, min_length=4)
+    # « admin » n'est jamais un choix possible à l'inscription
     user_type = serializers.ChoiceField(
-        choices=UserType.choices, default=UserType.CLIENT
+        choices=[UserType.CLIENT, UserType.COURIER, UserType.DRIVER], default=UserType.CLIENT
     )
+
+    def validate_phone(self, value):
+        return clean_phone(value)
 
     def validate(self, data):
         from .services import OTPService

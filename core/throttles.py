@@ -6,15 +6,33 @@ class LoginThrottle(AnonRateThrottle):
     scope = "login"
 
 
-class LoginPhoneThrottle(SimpleRateThrottle):
-    """Anti-brute-force par numéro visé, même si l'attaque vient de plusieurs adresses IP."""
-    scope = "login_phone"
+class PhoneRateThrottle(SimpleRateThrottle):
+    """
+    Limite par numéro visé (champ `phone`), même si les requêtes viennent de
+    plusieurs adresses IP. Le numéro est normalisé : « 76123456 » et
+    « +22376123456 » partagent le même compteur.
+    """
 
     def get_cache_key(self, request, view):
-        phone = "".join(c for c in str(request.data.get("phone", "")) if c.isdigit())
-        if not phone:
+        from core.phone import normalize_phone
+        raw = str(request.data.get("phone", ""))
+        try:
+            ident = normalize_phone(raw)
+        except ValueError:
+            ident = "".join(c for c in raw if c.isdigit())
+        if not ident:
             return None
-        return self.cache_format % {"scope": self.scope, "ident": phone}
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
+class LoginPhoneThrottle(PhoneRateThrottle):
+    """Anti-brute-force sur la connexion, par numéro visé."""
+    scope = "login_phone"
+
+
+class OtpRequestPhoneThrottle(PhoneRateThrottle):
+    """Limite les envois d'OTP vers un même numéro (SMS/WhatsApp facturés)."""
+    scope = "otp_request_phone"
 
 
 class OtpVerifyThrottle(UserRateThrottle):
