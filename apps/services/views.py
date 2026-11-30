@@ -178,6 +178,7 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
                 {"detail": "Profil coursier introuvable. Contactez le support."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        courier.ensure_can_work()  # pas de demandes clients pour un compte non validé
 
         qs = (
             ServiceRequest.objects.filter(status=RequestStatus.PENDING)
@@ -352,6 +353,13 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
 
     @action(detail=False, methods=["get"], permission_classes=[IsDriver])
     def available(self, request):
+        driver = getattr(request.user, "driver_profile", None)
+        if driver is None:
+            return Response(
+                {"detail": "Profil chauffeur introuvable. Contactez le support."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        driver.ensure_can_work()  # pas de demandes clients pour un compte non validé
         qs = RideRequest.objects.filter(status=RideStatus.PENDING).select_related("client")
         serializer = self.get_serializer(qs, many=True)
         return Response(serializer.data)

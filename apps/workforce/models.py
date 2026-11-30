@@ -12,6 +12,17 @@ class WorkerSuspended(BusinessLogicError):
         super().__init__("Votre compte est suspendu. Contactez le support OzkExpress.")
 
 
+class WorkerPendingValidation(BusinessLogicError):
+    status_code = 403
+    default_code = "worker_pending"
+
+    def __init__(self):
+        super().__init__(
+            "Votre compte est en cours de validation par OzkExpress. "
+            "Vous pourrez travailler dès qu'il sera validé."
+        )
+
+
 class WorkerStatus(models.TextChoices):
     PENDING = "pending", "En attente de validation"
     ACTIVE = "active", "Actif"
@@ -19,6 +30,11 @@ class WorkerStatus(models.TextChoices):
     ONLINE = "online", "En ligne"
     OFFLINE = "offline", "Hors ligne"
     BUSY = "busy", "En course"
+
+
+# Statuts posés par le back-office : un changement de présence (en ligne,
+# hors ligne, déconnexion WebSocket…) ne doit jamais les écraser.
+BACKOFFICE_STATUSES = {WorkerStatus.PENDING, WorkerStatus.SUSPENDED}
 
 
 class VehicleType(models.TextChoices):
@@ -111,20 +127,27 @@ class BaseWorker(BaseModel):
         ]
 
     # Le champ `status` sert à la fois à la validation (pending/suspended) et à la
-    # présence (online/offline/busy). Une suspension décidée au back-office ne doit
-    # jamais être écrasée par un changement de présence.
+    # présence (online/offline/busy). Une décision du back-office (compte en
+    # attente ou suspendu) ne doit jamais être écrasée par un changement de présence :
+    # seul `approve()` fait sortir un travailleur de l'attente.
 
     @property
     def is_suspended(self):
         return self.status == WorkerStatus.SUSPENDED
 
+    @property
+    def is_pending(self):
+        return self.status == WorkerStatus.PENDING
+
     def ensure_can_work(self):
         if self.is_suspended:
             raise WorkerSuspended()
+        if self.is_pending:
+            raise WorkerPendingValidation()
 
     def _set_presence(self, status, available):
-        if self.is_suspended:
-            status, available = WorkerStatus.SUSPENDED, False
+        if self.status in BACKOFFICE_STATUSES:
+            status, available = self.status, False
         self.status = status
         self.is_available = available
         self.save(update_fields=["status", "is_available", "updated_at"])

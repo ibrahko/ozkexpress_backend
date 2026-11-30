@@ -19,9 +19,10 @@ PICKUP = Point(-7.9770, 12.6740, srid=4326)      # Djélibougou
 DROPOFF = Point(-7.9720, 12.6350, srid=4326)     # Zone Industrielle
 
 
-def make_courier(phone="+22371000001", plate="AB-1234-MD"):
+def make_courier(phone="+22371000001", plate="AB-1234-MD", approved=True):
+    """Coursier de test, validé par le back-office sauf `approved=False`."""
     user = User.objects.create_user(phone=phone, user_type="courier")
-    return Courier.objects.create(
+    courier = Courier.objects.create(
         user=user,
         vehicle_brand="Yamaha",
         vehicle_model="YBR 125",
@@ -29,11 +30,15 @@ def make_courier(phone="+22371000001", plate="AB-1234-MD"):
         chassis_number=f"CH-{plate}",
         license_number=f"LIC-{plate}",
     )
+    if approved:
+        courier.approve()
+    return courier
 
 
-def make_driver(phone="+22372000001", plate="CD-5678-MD"):
+def make_driver(phone="+22372000001", plate="CD-5678-MD", approved=True):
+    """Chauffeur de test, validé par le back-office sauf `approved=False`."""
     user = User.objects.create_user(phone=phone, user_type="driver")
-    return Driver.objects.create(
+    driver = Driver.objects.create(
         user=user,
         vehicle_brand="Honda",
         vehicle_model="CB 150",
@@ -41,6 +46,9 @@ def make_driver(phone="+22372000001", plate="CD-5678-MD"):
         chassis_number=f"CH-{plate}",
         license_number=f"LIC-{plate}",
     )
+    if approved:
+        driver.approve()
+    return driver
 
 
 def make_delivery(client, **kwargs):

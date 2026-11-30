@@ -188,6 +188,7 @@ class ServiceRequest(BaseModel):
     def accept(self, courier):
         """Atomique : si deux coursiers acceptent en même temps, un seul gagne."""
         from django.utils import timezone
+        courier.ensure_can_work()  # compte en attente ou suspendu : refusé
         _transition(
             self, DELIVERY_TRANSITIONS, RequestStatus.ACCEPTED,
             courier=courier, accepted_at=timezone.now(),
@@ -376,6 +377,7 @@ class RideRequest(BaseModel):
     def accept(self, driver):
         """Atomique : si deux chauffeurs acceptent en même temps, un seul gagne."""
         from django.utils import timezone
+        driver.ensure_can_work()  # compte en attente ou suspendu : refusé
         _transition(
             self, RIDE_TRANSITIONS, RideStatus.ACCEPTED,
             driver=driver, accepted_at=timezone.now(),
