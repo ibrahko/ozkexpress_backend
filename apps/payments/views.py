@@ -13,6 +13,15 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+class PaymentMethodsView(generics.GenericAPIView):
+    """GET /api/v1/payments/methods/ — moyens de paiement proposés aux clients."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .methods import enabled_methods
+        return Response({"methods": [{"value": m.value, "label": m.label} for m in enabled_methods()]})
+
+
 class InitiatePaymentView(generics.GenericAPIView):
     """POST /api/v1/payments/initiate/ — Initier un paiement."""
     serializer_class = InitiatePaymentSerializer
@@ -23,6 +32,12 @@ class InitiatePaymentView(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        from .methods import is_enabled
+        if not is_enabled(data["provider"]):
+            return Response(
+                {"detail": "Ce moyen de paiement n'est pas encore disponible."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # Résoudre l'objet lié et le montant
         transaction_kwargs = {

@@ -15,7 +15,7 @@ from apps.accounts.models import User
 from apps.disputes.models import Dispute
 from apps.payments.models import PaymentProvider, Wallet, WithdrawalRequest
 from apps.services.models import PaymentMethod, RequestStatus, Zone, ZoneDistance
-from apps.services.tests.test_status_transitions import make_courier, make_delivery, make_driver
+from apps.services.tests.test_status_transitions import make_courier, make_delivery, make_driver, mark_paid
 from apps.workforce.models import WorkerDocument, WorkerStatus, WorkerSuspended
 
 LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
@@ -28,6 +28,7 @@ def seed():
     courier = make_courier()
     driver = make_driver()
     delivery = make_delivery(client, payment_method=PaymentMethod.WAVE)
+    mark_paid(delivery)  # payée par Wave : le net est crédité au coursier
     delivery.accept(courier)
     delivery.mark_pickup()
     delivery.mark_in_progress()

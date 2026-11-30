@@ -17,7 +17,7 @@ from apps.services.models import (
     InvalidTransition, PaymentMethod, RequestStatus, RideRequest, RideStatus,
 )
 from apps.services.tests.test_status_transitions import (
-    DROPOFF, PICKUP, make_courier, make_delivery, make_driver,
+    DROPOFF, PICKUP, make_courier, make_delivery, make_driver, mark_paid,
 )
 
 
@@ -153,6 +153,7 @@ class WalletOnDeliveryTests(TestCase):
 
     def test_paiement_electronique_credite_le_net(self):
         request = make_delivery(self.client_user, payment_method=PaymentMethod.WAVE)
+        mark_paid(request)
         deliver_fully(request, self.courier)
         wallet = self.wallet(self.courier.user)
         self.assertEqual(wallet.balance, Decimal("1525"))
@@ -166,7 +167,9 @@ class WalletOnDeliveryTests(TestCase):
         self.assertEqual(wallet.total_earned, Decimal("1525"))
 
     def test_deux_livraisons_se_cumulent(self):
-        deliver_fully(make_delivery(self.client_user, payment_method=PaymentMethod.WAVE), self.courier)
+        paid = make_delivery(self.client_user, payment_method=PaymentMethod.WAVE)
+        mark_paid(paid)
+        deliver_fully(paid, self.courier)
         deliver_fully(make_delivery(self.client_user, payment_method=PaymentMethod.CASH), self.courier)
         self.assertEqual(self.wallet(self.courier.user).balance, Decimal("1125"))
 

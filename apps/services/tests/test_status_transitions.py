@@ -51,6 +51,17 @@ def make_driver(phone="+22372000001", plate="CD-5678-MD", approved=True):
     return driver
 
 
+def mark_paid(delivery):
+    """Paiement électronique confirmé par le provider (comme après un webhook signé)."""
+    from apps.payments.models import PaymentStatus, PaymentType, Transaction
+    return Transaction.objects.create(
+        client=delivery.client, provider=delivery.payment_method,
+        payment_type=PaymentType.SERVICE_DELIVERY, status=PaymentStatus.COMPLETED,
+        amount=delivery.estimated_price, reference=f"TEST-{delivery.pk.hex[:12]}",
+        service_request=delivery,
+    )
+
+
 def make_delivery(client, **kwargs):
     defaults = dict(
         client=client,

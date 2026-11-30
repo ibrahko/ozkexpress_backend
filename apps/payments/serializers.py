@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 from .models import Transaction, Wallet, WithdrawalRequest, PaymentProvider
 
@@ -52,6 +54,8 @@ class WalletSerializer(serializers.ModelSerializer):
 
 class WithdrawalRequestSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    # Un montant négatif, une fois approuvé, aurait crédité le portefeuille
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("1"))
 
     class Meta:
         model = WithdrawalRequest

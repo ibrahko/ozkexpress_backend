@@ -254,8 +254,20 @@ class ServiceRequest(BaseModel):
             self.courier.user,
             net=gross - commission,
             commission=commission,
-            paid_in_cash=self.payment_method == PaymentMethod.CASH,
+            paid_in_cash=not self.is_paid_electronically(),
         )
+
+    def is_paid_electronically(self) -> bool:
+        """
+        Vrai seulement si OZK a réellement encaissé : transaction confirmée par le
+        provider (webhook signé). Choisir « Wave » ne suffit pas : sans paiement
+        confirmé, le client a réglé le coursier en main propre, et la livraison
+        est comptée comme payée en espèces (le coursier doit la commission).
+        """
+        if self.payment_method == PaymentMethod.CASH:
+            return False
+        from apps.payments.models import PaymentStatus, Transaction
+        return Transaction.objects.filter(service_request=self, status=PaymentStatus.COMPLETED).exists()
 
     def cancel(self, reason: str = CancellationReason.OTHER, note: str = ""):
         from django.utils import timezone

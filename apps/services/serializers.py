@@ -97,6 +97,14 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             return {"lat": loc.y, "lng": loc.x}
         return None
 
+    def validate_payment_method(self, value):
+        from apps.payments.methods import is_enabled
+        if not is_enabled(value):
+            raise serializers.ValidationError(
+                "Ce moyen de paiement n'est pas encore disponible. Choisissez « Espèces »."
+            )
+        return value
+
     def validate(self, data):
         # En attribution directe, le coursier choisi est obligatoire
         if data.get("assignment_type") == "direct" and not data.get("preferred_courier"):
