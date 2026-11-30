@@ -270,9 +270,18 @@ TWILIO_WHATSAPP_CONTENT_SID = env("TWILIO_WHATSAPP_CONTENT_SID", default="")
 PHONE_DEFAULT_REGION = env("PHONE_DEFAULT_REGION", default="ML")
 PHONE_ALLOWED_REGIONS = env.list("PHONE_ALLOWED_REGIONS", default=["ML"])
 
-# Canal d'envoi de l'OTP : "whatsapp" (recommandé, moins cher) ou "sms".
-# Si le canal WhatsApp échoue (utilisateur sans WhatsApp, etc.), on retente en SMS.
-OTP_CHANNEL = env("OTP_CHANNEL", default="whatsapp")
+# Canal principal de l'OTP : "swiftsms" (SMPP SwiftSMSPro, sender ID local),
+# "whatsapp" ou "sms" (Twilio). Twilio, s'il est configuré, sert de secours.
+OTP_CHANNEL = env("OTP_CHANNEL", default="swiftsms")
+
+# SwiftSMSPro (SMPP) — identifiants du profil de connexion SMPP du compte.
+# L'IP du serveur qui envoie doit être autorisée par SwiftSMSPro.
+SWIFTSMS_SMPP_HOST = env("SWIFTSMS_SMPP_HOST", default="")
+SWIFTSMS_SMPP_PORT = env.int("SWIFTSMS_SMPP_PORT", default=8056)
+SWIFTSMS_SYSTEM_ID = env("SWIFTSMS_SYSTEM_ID", default="")
+SWIFTSMS_PASSWORD = env("SWIFTSMS_PASSWORD", default="")
+SWIFTSMS_SENDER_ID = env("SWIFTSMS_SENDER_ID", default="")
+SWIFTSMS_SMPP_TIMEOUT = env.int("SWIFTSMS_SMPP_TIMEOUT", default=10)
 
 # Stripe
 STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")
@@ -309,6 +318,8 @@ LOGGING = {
     "loggers": {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "apps": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
+        # smpplib écrit en DEBUG le contenu brut des PDU (codes OTP, mot de passe SMPP)
+        "smpp": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }
 

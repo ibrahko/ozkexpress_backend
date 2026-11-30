@@ -62,7 +62,7 @@ class OTPService:
         try:
             client = cls._twilio_client()
             message = client.messages.create(
-                body=f"Votre code OzkExpress : {code}\nValide {cls.OTP_EXPIRY_MINUTES} minutes.",
+                body=cls.otp_message(code),
                 from_=settings.TWILIO_PHONE_NUMBER,
                 to=phone,
             )
@@ -95,8 +95,22 @@ class OTPService:
             return False
 
     @classmethod
+    def otp_message(cls, code: str) -> str:
+        # ASCII uniquement : un seul SMS en alphabet GSM 7 bits
+        return f"OzkExpress : votre code est {code}. Valide {cls.OTP_EXPIRY_MINUTES} min. Ne le partagez pas."
+
+    @classmethod
     def _deliver(cls, phone: str, code: str) -> bool:
-        """WhatsApp d'abord (le moins cher), puis SMS en secours. False si rien n'est parti."""
+        """
+        Canal principal selon OTP_CHANNEL : "swiftsms" (SMPP SwiftSMSPro),
+        "whatsapp" ou "sms" (Twilio). Twilio sert de secours s'il est configuré.
+        False si rien n'est parti.
+        """
+        from core import smpp
+        if settings.OTP_CHANNEL == "swiftsms" and smpp.is_configured():
+            if smpp.send_sms(phone, cls.otp_message(code)):
+                return True
+            logger.warning("SwiftSMSPro OTP échoué pour %s, tentative Twilio en secours.", phone)
         if not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN):
             return False
         has_whatsapp = bool(settings.TWILIO_WHATSAPP_NUMBER and settings.TWILIO_WHATSAPP_CONTENT_SID)
