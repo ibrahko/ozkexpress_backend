@@ -29,6 +29,16 @@ class OTPService:
         return otp
 
     @classmethod
+    def find_valid(cls, phone: str, code: str):
+        """Code OTP non utilisé et non expiré pour ce numéro, sinon None."""
+        otp = (
+            OTPCode.objects.filter(phone=phone, code=code, is_used=False)
+            .order_by("-created_at")
+            .first()
+        )
+        return otp if otp and otp.is_valid() else None
+
+    @classmethod
     def _twilio_client(cls):
         from twilio.rest import Client
         return Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
@@ -127,7 +137,11 @@ class AuthService:
             }
         )
 
-        if not created:
+        if created:
+            # Pas de mot de passe tant que l'utilisateur n'en choisit pas un
+            user.set_unusable_password()
+            user.save(update_fields=["password"])
+        else:
             # L'utilisateur existait, on marque le téléphone comme vérifié
             if not user.is_phone_verified:
                 user.is_phone_verified = True

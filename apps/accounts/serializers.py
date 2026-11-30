@@ -1,7 +1,20 @@
 from rest_framework import serializers
 from django.db import transaction
-from .models import User, OTPCode, UserAddress
+from .models import User, UserAddress
 from .enums import UserType
+
+
+def clean_phone(value: str) -> str:
+    """Garde uniquement les chiffres et le « + » ; refuse un numéro trop court."""
+    cleaned = "".join(c for c in value if c.isdigit() or c == "+")
+    if len(cleaned) < 8:
+        raise serializers.ValidationError("Numéro de téléphone invalide.")
+    return cleaned
+
+
+def has_password(user) -> bool:
+    """Vrai si l'utilisateur a déjà choisi un mot de passe (vide = compte créé par OTP)."""
+    return bool(user.password) and user.has_usable_password()
 
 
 class PhoneSerializer(serializers.Serializer):
@@ -9,11 +22,7 @@ class PhoneSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=20)
 
     def validate_phone(self, value):
-        # Normaliser le format (garder seulement chiffres et +)
-        cleaned = "".join(c for c in value if c.isdigit() or c == "+")
-        if len(cleaned) < 8:
-            raise serializers.ValidationError("Numéro de téléphone invalide.")
-        return cleaned
+        return clean_phone(value)
 
 
 class OTPVerifySerializer(serializers.Serializer):
@@ -25,16 +34,9 @@ class OTPVerifySerializer(serializers.Serializer):
     )
 
     def validate(self, data):
-        phone = data["phone"]
-        code = data["code"]
-
-        otp = (
-            OTPCode.objects.filter(phone=phone, code=code, is_used=False)
-            .order_by("-created_at")
-            .first()
-        )
-
-        if not otp or not otp.is_valid():
+        from .services import OTPService
+        otp = OTPService.find_valid(data["phone"], data["code"])
+        if otp is None:
             raise serializers.ValidationError(
                 {"code": "Code OTP invalide ou expiré."}
             )
@@ -90,17 +92,14 @@ class TokenResponseSerializer(serializers.Serializer):
 
 class PasswordLoginSerializer(serializers.Serializer):
     """
-    Connexion coursier / chauffeur : téléphone + mot de passe.
-    Le mot de passe par défaut est le numéro de téléphone lui-même.
+    Connexion par téléphone + mot de passe, une fois que l'utilisateur en a
+    choisi un (/auth/change-password/). Il n'existe aucun mot de passe par défaut.
     """
     phone = serializers.CharField(max_length=20)
     password = serializers.CharField(write_only=True)
 
     def validate_phone(self, value):
-        cleaned = "".join(c for c in value if c.isdigit() or c == "+")
-        if len(cleaned) < 8:
-            raise serializers.ValidationError("Numéro de téléphone invalide.")
-        return cleaned
+        return clean_phone(value)
 
     def validate(self, data):
         from django.contrib.auth import authenticate
@@ -118,23 +117,26 @@ class PasswordLoginSerializer(serializers.Serializer):
 
 
 class ChangePasswordSerializer(serializers.Serializer):
-    """Changement de mot de passe (courant + nouveau)."""
-    current_password = serializers.CharField(write_only=True)
+    """
+    Choix ou changement du mot de passe.
+    Un compte créé par OTP n'a pas encore de mot de passe : la première fois,
+    le mot de passe actuel n'est pas demandé (le numéro a été prouvé par OTP).
+    """
+    current_password = serializers.CharField(write_only=True, required=False)
     new_password = serializers.CharField(write_only=True, min_length=6)
     confirm_password = serializers.CharField(write_only=True)
 
     def validate(self, data):
+        user = self.context["request"].user
+        if has_password(user) and not user.check_password(data.get("current_password", "")):
+            raise serializers.ValidationError(
+                {"current_password": "Mot de passe actuel incorrect."}
+            )
         if data["new_password"] != data["confirm_password"]:
             raise serializers.ValidationError(
                 {"confirm_password": "Les mots de passe ne correspondent pas."}
             )
         return data
-
-    def validate_current_password(self, value):
-        user = self.context["request"].user
-        if not user.check_password(value):
-            raise serializers.ValidationError("Mot de passe actuel incorrect.")
-        return value
 
 
 # ── Inscription coursier ───────────────────────────────────────────────────────
@@ -175,14 +177,50 @@ class CourierVehicleSerializer(serializers.Serializer):
         return value.upper()
 
 
-class CourierRegisterSerializer(serializers.Serializer):
+class PhoneProofSerializer(serializers.Serializer):
     """
-    Inscription complète d'un coursier.
-    Crée un User (mot de passe = numéro de téléphone par défaut)
-    et un profil Courier avec toutes les infos véhicule.
+    Base des inscriptions coursier/chauffeur : le numéro doit être prouvé par
+    un code OTP (POST /auth/otp/request/, puis ce code). Sans cette preuve,
+    n'importe qui pouvait créer un compte au numéro d'un autre et le récupérer.
+    """
+    phone = serializers.CharField(max_length=20)
+    code = serializers.CharField(max_length=6, min_length=4, write_only=True)
+
+    def validate_phone(self, value):
+        cleaned = clean_phone(value)
+        if User.objects.filter(phone=cleaned).exists():
+            raise serializers.ValidationError("Ce numéro est déjà associé à un compte.")
+        return cleaned
+
+    def validate(self, data):
+        from .services import OTPService
+        otp = OTPService.find_valid(data["phone"], data["code"])
+        if otp is None:
+            raise serializers.ValidationError({"code": "Code OTP invalide ou expiré."})
+        data["otp"] = otp
+        return data
+
+    def create_user(self, validated_data, user_type):
+        """Compte au numéro vérifié, sans mot de passe : l'utilisateur choisira le sien."""
+        if not validated_data.pop("otp").consume():
+            raise serializers.ValidationError({"code": "Code OTP déjà utilisé."})
+        return User.objects.create_user(
+            phone=validated_data["phone"],
+            password=None,  # mot de passe inutilisable, jamais le numéro
+            first_name=validated_data["first_name"],
+            last_name=validated_data["last_name"],
+            user_type=user_type,
+            is_phone_verified=True,
+            status="pending",
+        )
+
+
+class CourierRegisterSerializer(PhoneProofSerializer):
+    """
+    Inscription complète d'un coursier (numéro prouvé par OTP) :
+    crée le compte et le profil Courier avec toutes les infos véhicule.
     """
     # Infos personnelles
-    phone      = serializers.CharField(max_length=20)
     first_name = serializers.CharField(max_length=100)
     last_name  = serializers.CharField(max_length=100)
 
@@ -198,29 +236,10 @@ class CourierRegisterSerializer(serializers.Serializer):
     accepts_documents = serializers.BooleanField(default=True, required=False)
     delivery_zone_radius_km = serializers.IntegerField(default=10, min_value=1, required=False)
 
-    def validate_phone(self, value):
-        cleaned = "".join(c for c in value if c.isdigit() or c == "+")
-        if len(cleaned) < 8:
-            raise serializers.ValidationError("Numéro de téléphone invalide.")
-        if User.objects.filter(phone=cleaned).exists():
-            raise serializers.ValidationError("Ce numéro est déjà associé à un compte.")
-        return cleaned
-
     @transaction.atomic
     def create(self, validated_data):
         vehicle_data = validated_data.pop("vehicle")
-        phone = validated_data["phone"]
-
-        # Créer l'utilisateur — mot de passe par défaut = numéro de téléphone
-        user = User.objects.create_user(
-            phone=phone,
-            password=phone,
-            first_name=validated_data["first_name"],
-            last_name=validated_data["last_name"],
-            user_type=UserType.COURIER,
-            is_phone_verified=False,
-            status="pending",
-        )
+        user = self.create_user(validated_data, UserType.COURIER)
 
         # Créer le profil coursier
         from apps.couriers.models import Courier
@@ -235,12 +254,8 @@ class CourierRegisterSerializer(serializers.Serializer):
         return user
 
 
-class DriverRegisterSerializer(serializers.Serializer):
-    """
-    Inscription complète d'un chauffeur.
-    Même logique que le coursier, mot de passe = numéro de téléphone par défaut.
-    """
-    phone      = serializers.CharField(max_length=20)
+class DriverRegisterSerializer(PhoneProofSerializer):
+    """Inscription complète d'un chauffeur : même logique que le coursier."""
     first_name = serializers.CharField(max_length=100)
     last_name  = serializers.CharField(max_length=100)
 
@@ -259,28 +274,10 @@ class DriverRegisterSerializer(serializers.Serializer):
     passenger_capacity = serializers.IntegerField(default=1, min_value=1, required=False)
     owns_vehicle = serializers.BooleanField(default=True, required=False)
 
-    def validate_phone(self, value):
-        cleaned = "".join(c for c in value if c.isdigit() or c == "+")
-        if len(cleaned) < 8:
-            raise serializers.ValidationError("Numéro de téléphone invalide.")
-        if User.objects.filter(phone=cleaned).exists():
-            raise serializers.ValidationError("Ce numéro est déjà associé à un compte.")
-        return cleaned
-
     @transaction.atomic
     def create(self, validated_data):
         vehicle_data = validated_data.pop("vehicle")
-        phone = validated_data["phone"]
-
-        user = User.objects.create_user(
-            phone=phone,
-            password=phone,
-            first_name=validated_data["first_name"],
-            last_name=validated_data["last_name"],
-            user_type=UserType.DRIVER,
-            is_phone_verified=False,
-            status="pending",
-        )
+        user = self.create_user(validated_data, UserType.DRIVER)
 
         from apps.drivers.models import Driver
         Driver.objects.create(

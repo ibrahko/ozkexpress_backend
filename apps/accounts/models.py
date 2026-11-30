@@ -120,9 +120,14 @@ class OTPCode(models.Model):
     def is_valid(self):
         return not self.is_used and self.expires_at > timezone.now()
 
-    def consume(self):
+    def consume(self) -> bool:
+        """
+        Marque le code comme utilisé. Retourne False s'il l'était déjà :
+        deux requêtes simultanées ne peuvent pas utiliser le même code.
+        """
+        used = OTPCode.objects.filter(pk=self.pk, is_used=False).update(is_used=True)
         self.is_used = True
-        self.save(update_fields=["is_used"])
+        return bool(used)
 
     def __str__(self):
         return f"OTP {self.phone} - {'utilisé' if self.is_used else 'valide'}"

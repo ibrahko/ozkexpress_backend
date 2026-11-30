@@ -212,6 +212,8 @@ REST_FRAMEWORK = {
         "user": "1000/hour",
         "courier_location": "60/minute",
         "otp_verify": "5/minute",
+        "login": "5/minute",
+        "login_phone": "10/hour",
         "otp_request": "3/minute",
         "payment_initiate": "10/minute",
         "service_create": "20/minute",

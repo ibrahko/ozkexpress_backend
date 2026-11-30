@@ -96,6 +96,8 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     "user": "10000/hour",
     "courier_location": "120/minute",
     "otp_verify": "20/minute",
+    "login": "10/minute",
+    "login_phone": "20/hour",
     "otp_request": "10/minute",
     "payment_initiate": "30/minute",
     "service_create": "60/minute",
