@@ -33,12 +33,19 @@ class TrackingConsumer(AsyncWebsocketConsumer):
 
         self.user_group = f"user_{self.user.id}"
         await self.channel_layer.group_add(self.user_group, self.channel_name)
+        # Coursier/chauffeur : alerté en direct quand une demande apparaît ou disparaît
+        from apps.services.dispatch import DISPATCH_KINDS, dispatch_group
+        self.dispatch_group = dispatch_group(self.user.user_type) if self.user.user_type in DISPATCH_KINDS else None
+        if self.dispatch_group:
+            await self.channel_layer.group_add(self.dispatch_group, self.channel_name)
         await self.accept()
         logger.info("WS tracking connecté: %s", self.user.phone)
 
     async def disconnect(self, close_code):
         if hasattr(self, "user_group"):
             await self.channel_layer.group_discard(self.user_group, self.channel_name)
+        if getattr(self, "dispatch_group", None):
+            await self.channel_layer.group_discard(self.dispatch_group, self.channel_name)
         # Le statut ne change pas : une coupure réseau n'est pas un passage hors
         # ligne (l'app se reconnecte seule). Un coursier qui n'envoie plus de
         # position disparaît de la carte des clients (NEARBY_LOCATION_MAX_AGE_MINUTES).
@@ -107,6 +114,10 @@ class TrackingConsumer(AsyncWebsocketConsumer):
             "request_id": str(request_id),
             "message": "Abonné au tracking de cette course."
         }))
+
+    async def requests_changed(self, event):
+        """Liste des demandes disponibles modifiée : l'app la recharge."""
+        await self.send(json.dumps({"type": "requests.changed"}))
 
     async def location_broadcast(self, event):
         """Reçoit un broadcast de position et l'envoie au client WebSocket."""

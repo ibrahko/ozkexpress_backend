@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.gis.db import models as gis_models
 from core.exceptions import BusinessLogicError
 from core.models import BaseModel
+from .dispatch import AnnouncesToWorkers
 
 
 class RequestStatus(models.TextChoices):
@@ -102,12 +103,16 @@ def _transition(instance, transitions, new_status, **fields):
     instance.status = new_status
     for name, value in fields.items():
         setattr(instance, name, value)
+    if current == "pending":  # acceptée ou annulée : elle sort des listes des travailleurs
+        from .dispatch import announce
+        announce(instance.DISPATCH_KIND)
 
 
-class ServiceRequest(BaseModel):
+class ServiceRequest(AnnouncesToWorkers, BaseModel):
     """
     Demande de livraison de colis par un client à un coursier.
     """
+    DISPATCH_KIND = "courier"
     client = models.ForeignKey(
         "accounts.User",
         on_delete=models.CASCADE,
@@ -351,13 +356,14 @@ RIDE_TRANSITIONS = {
 }
 
 
-class RideRequest(BaseModel):
+class RideRequest(AnnouncesToWorkers, BaseModel):
     """
     Demande de course / transport de personnes par un chauffeur.
     Couvre deux cas :
       - client avec son véhicule qui veut un chauffeur
       - client qui loue un véhicule de la flotte avec chauffeur
     """
+    DISPATCH_KIND = "driver"
     client = models.ForeignKey(
         "accounts.User",
         on_delete=models.CASCADE,
