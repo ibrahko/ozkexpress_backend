@@ -32,6 +32,22 @@ class PointField(serializers.Field):
         return Point(lng, lat, srid=4326)
 
 
+def hide_client_details(serializer, obj, data, worker, fields):
+    """
+    Coordonnées du client masquées pour un coursier/chauffeur qui n'a pas
+    (encore) accepté la commande : il voit le trajet et le prix, pas les
+    noms ni les numéros de téléphone.
+    """
+    user = getattr(serializer.context.get("request"), "user", None)
+    if user is None or user.is_staff or obj.client_id == user.id:
+        return data
+    if worker is not None and worker.user_id == user.id:
+        return data
+    for field in fields:
+        data[field] = None
+    return data
+
+
 class ServiceRequestSerializer(serializers.ModelSerializer):
     pickup_location = PointField()
     delivery_location = PointField()
@@ -67,6 +83,15 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             "estimated_price", "final_price", "distance_km", "tip_amount", "payment_received_at",
             "accepted_at", "picked_up_at", "delivered_at", "cancelled_at", "created_at",
         ]
+
+    PRIVATE_FIELDS = (
+        "client_name", "pickup_contact_name", "pickup_contact_phone",
+        "delivery_contact_name", "delivery_contact_phone",
+    )
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        return hide_client_details(self, obj, data, obj.courier, self.PRIVATE_FIELDS)
 
     def get_courier_momo(self, obj):
         c = obj.courier
@@ -186,6 +211,10 @@ class RideRequestSerializer(serializers.ModelSerializer):
             "id", "status", "driver", "estimated_price", "final_price", "distance_km", "tip_amount",
             "accepted_at", "started_at", "completed_at", "cancelled_at", "created_at",
         ]
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        return hide_client_details(self, obj, data, obj.driver, ("client_name",))
 
     def get_driver_name(self, obj):
         if obj.driver:

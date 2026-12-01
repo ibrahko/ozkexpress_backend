@@ -1,0 +1,47 @@
+"""
+Droits sur le suivi en temps réel d'une commande (livraison ou course).
+
+- Suivre (recevoir les positions) : le client de la commande, le travailleur
+  assigné ou le staff.
+- Diffuser sa position pour une commande : uniquement le travailleur assigné,
+  pendant que la commande est en cours.
+"""
+import uuid
+
+from apps.services.models import RequestStatus, RideRequest, RideStatus, ServiceRequest
+
+ACTIVE_DELIVERY = (RequestStatus.ACCEPTED, RequestStatus.PICKUP, RequestStatus.IN_PROGRESS)
+ACTIVE_RIDE = (RideStatus.ACCEPTED, RideStatus.DRIVER_ARRIVING, RideStatus.IN_PROGRESS)
+
+
+def parse_id(value):
+    try:
+        return uuid.UUID(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def can_follow(user, request_id) -> bool:
+    pk = parse_id(request_id)
+    if pk is None:
+        return False
+    if user.is_staff:
+        return ServiceRequest.objects.filter(pk=pk).exists() or RideRequest.objects.filter(pk=pk).exists()
+    return (
+        ServiceRequest.objects.filter(pk=pk, client=user).exists()
+        or ServiceRequest.objects.filter(pk=pk, courier__user=user).exists()
+        or RideRequest.objects.filter(pk=pk, client=user).exists()
+        or RideRequest.objects.filter(pk=pk, driver__user=user).exists()
+    )
+
+
+def assigned_active_request(user, request_id):
+    """(livraison, course) en cours dont `user` est le travailleur assigné ; (None, None) sinon."""
+    pk = parse_id(request_id)
+    if pk is None:
+        return None, None
+    delivery = ServiceRequest.objects.filter(pk=pk, courier__user=user, status__in=ACTIVE_DELIVERY).first()
+    if delivery:
+        return delivery, None
+    ride = RideRequest.objects.filter(pk=pk, driver__user=user, status__in=ACTIVE_RIDE).first()
+    return None, ride

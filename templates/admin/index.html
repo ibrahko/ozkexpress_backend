@@ -189,6 +189,10 @@ document.addEventListener("DOMContentLoaded", function () {
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         className: "ozk-tiles",
+        // Django envoie « Referrer-Policy: same-origin » : sans Referer, les serveurs
+        // OpenStreetMap renvoient des tuiles « 403 Access blocked ». On l'autorise
+        // pour les seules tuiles (origine du site uniquement, jamais le chemin).
+        referrerPolicy: "strict-origin-when-cross-origin",
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(map);
 

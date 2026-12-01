@@ -291,6 +291,9 @@ PAYMENT_METHODS_ENABLED = env.list("PAYMENT_METHODS_ENABLED", default=["cash", "
 # Au-delà, il ne peut plus se mettre en ligne ni accepter de course avant de régler.
 COMMISSION_DEBT_LIMIT = env.int("COMMISSION_DEBT_LIMIT", default=5000)
 
+# Rayon maximum (km) de la carte « coursiers à proximité » côté client
+NEARBY_MAX_RADIUS_KM = env.float("NEARBY_MAX_RADIUS_KM", default=10.0)
+
 # Stripe
 STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")
 STRIPE_PUBLISHABLE_KEY = env("STRIPE_PUBLISHABLE_KEY", default="")

@@ -1,6 +1,6 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from django.urls import path
 from django.db.models import Sum, Avg
 from django.utils import timezone
@@ -8,8 +8,8 @@ from datetime import timedelta
 
 
 class DashboardStatsView(APIView):
-    """GET /api/v1/analytics/dashboard/ — Stats globales pour admin."""
-    permission_classes = [IsAuthenticated]
+    """GET /api/v1/analytics/dashboard/ — chiffre d'affaires et volumes : staff uniquement."""
+    permission_classes = [IsAdminUser]
 
     def get(self, request):
         from apps.services.models import ServiceRequest, RideRequest

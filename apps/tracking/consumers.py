@@ -18,8 +18,10 @@ class TrackingConsumer(AsyncWebsocketConsumer):
          qui suivent cette course (groupe "tracking_{request_id}")
 
     Flux client → serveur:
-      1. Client se connecte sur /ws/tracking/{request_id}/
-      2. Il reçoit les mises à jour de position en temps réel
+      1. Client se connecte sur /ws/tracking/ puis envoie
+         {"type": "subscribe.tracking", "request_id": ...}
+      2. Il reçoit les positions s'il est le client de la commande,
+         le travailleur assigné ou un membre du staff
     """
 
     async def connect(self):
@@ -59,26 +61,28 @@ class TrackingConsumer(AsyncWebsocketConsumer):
             await self.send(json.dumps({"type": "pong"}))
 
     async def handle_location_update(self, data):
-        """Traite une mise à jour GPS envoyée par un travailleur."""
-        lat = data.get("lat")
-        lng = data.get("lng")
-        speed = data.get("speed")
-        heading = data.get("heading")
-        request_id = data.get("request_id")
-
-        if not (lat and lng):
+        """
+        Position GPS envoyée par un coursier ou chauffeur. Diffusée aux abonnés
+        d'une commande seulement si l'expéditeur en est le travailleur assigné
+        et qu'elle est en cours : personne d'autre ne peut injecter de position.
+        """
+        if self.user.user_type not in ("courier", "driver"):
+            await self.send(json.dumps({"type": "error", "message": "Réservé aux coursiers et chauffeurs."}))
             return
+        try:
+            lat, lng = float(data.get("lat")), float(data.get("lng"))
+        except (TypeError, ValueError):
+            return
+        speed, heading = data.get("speed"), data.get("heading")
+        delivery, ride = await self.assigned_request(data.get("request_id"))
 
-        # Sauvegarder en DB
-        await self.save_location(self.user, lat, lng, speed, heading, request_id)
-
-        # Mettre à jour la position du profil travailleur
+        await self.save_location(lat, lng, speed, heading, delivery, ride)
         await self.update_worker_location(self.user, lat, lng)
 
-        # Broadcaster aux clients qui suivent cette course
-        if request_id:
+        request = delivery or ride
+        if request is not None:
             await self.channel_layer.group_send(
-                f"tracking_{request_id}",
+                f"tracking_{request.pk}",
                 {
                     "type": "location.broadcast",
                     "lat": lat,
@@ -91,15 +95,16 @@ class TrackingConsumer(AsyncWebsocketConsumer):
             )
 
     async def handle_subscribe(self, data):
-        """Un client s'abonne aux mises à jour d'une course."""
-        request_id = data.get("request_id")
-        if not request_id:
+        """Abonnement au suivi d'une commande : client de la commande, travailleur assigné ou staff."""
+        from .access import parse_id
+        request_id = parse_id(data.get("request_id"))  # même forme que tracking_{pk} côté diffusion
+        if request_id is None or not await self.can_follow(request_id):
+            await self.send(json.dumps({"type": "error", "message": "Suivi non autorisé pour cette commande."}))
             return
-        group_name = f"tracking_{request_id}"
-        await self.channel_layer.group_add(group_name, self.channel_name)
+        await self.channel_layer.group_add(f"tracking_{request_id}", self.channel_name)
         await self.send(json.dumps({
             "type": "subscribed",
-            "request_id": request_id,
+            "request_id": str(request_id),
             "message": "Abonné au tracking de cette course."
         }))
 
@@ -116,48 +121,48 @@ class TrackingConsumer(AsyncWebsocketConsumer):
         }))
 
     @database_sync_to_async
-    def save_location(self, user, lat, lng, speed, heading, request_id):
+    def can_follow(self, request_id):
+        from .access import can_follow
+        return can_follow(self.user, request_id)
+
+    @database_sync_to_async
+    def assigned_request(self, request_id):
+        from .access import assigned_active_request
+        if not request_id:
+            return None, None
+        return assigned_active_request(self.user, request_id)
+
+    @database_sync_to_async
+    def save_location(self, lat, lng, speed, heading, delivery, ride):
         from django.contrib.gis.geos import Point
         from .models import LocationHistory
-        kwargs = {
-            "worker_user": user,
-            "location": Point(float(lng), float(lat), srid=4326),
-            "speed_kmh": speed,
-            "heading": heading,
-        }
-        if request_id:
-            from apps.services.models import ServiceRequest, RideRequest
-            try:
-                kwargs["service_request"] = ServiceRequest.objects.get(id=request_id)
-            except ServiceRequest.DoesNotExist:
-                try:
-                    kwargs["ride_request"] = RideRequest.objects.get(id=request_id)
-                except RideRequest.DoesNotExist:
-                    pass
-        LocationHistory.objects.create(**kwargs)
+        LocationHistory.objects.create(
+            worker_user=self.user,
+            location=Point(lng, lat, srid=4326),
+            speed_kmh=speed,
+            heading=heading,
+            service_request=delivery,
+            ride_request=ride,
+        )
 
     @database_sync_to_async
     def update_worker_location(self, user, lat, lng):
-        if user.user_type == "courier":
-            try:
-                user.courier_profile.update_location(lat, lng)
-            except Exception:
-                pass
-        elif user.user_type == "driver":
-            try:
-                user.driver_profile.update_location(lat, lng)
-            except Exception:
-                pass
+        profile = self._worker_profile(user)
+        if profile is not None:
+            profile.update_location(lat, lng)
 
     @database_sync_to_async
     def set_worker_offline(self, user):
-        if user.user_type == "courier":
-            try:
-                user.courier_profile.go_offline()
-            except Exception:
-                pass
-        elif user.user_type == "driver":
-            try:
-                user.driver_profile.go_offline()
-            except Exception:
-                pass
+        """Fin de connexion : hors ligne, sauf en pleine course (simple coupure réseau)."""
+        from apps.workforce.models import WorkerStatus
+        profile = self._worker_profile(user)
+        if profile is None:
+            return
+        profile.refresh_from_db(fields=["status", "is_available"])  # le profil en cache date de la connexion
+        if profile.status != WorkerStatus.BUSY:
+            profile.go_offline()
+
+    @staticmethod
+    def _worker_profile(user):
+        name = {"courier": "courier_profile", "driver": "driver_profile"}.get(user.user_type)
+        return getattr(user, name, None) if name else None

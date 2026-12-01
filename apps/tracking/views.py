@@ -1,9 +1,16 @@
 from rest_framework import generics
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework import serializers as drf_serializers
+from core.permissions import IsCourierOrDriver
 from core.throttles import CourierLocationThrottle
 from .models import LocationHistory
+
+
+class IsClientOrStaff(BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        return user.is_authenticated and (user.user_type == "client" or user.is_staff)
 
 
 class LocationUpdateSerializer(drf_serializers.Serializer):
@@ -20,7 +27,7 @@ class LocationUpdateView(generics.GenericAPIView):
     Fallback REST pour la mise à jour GPS (si WebSocket indisponible).
     """
     serializer_class = LocationUpdateSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCourierOrDriver]
     throttle_classes = [CourierLocationThrottle]
 
     def post(self, request):
@@ -56,64 +63,52 @@ class LocationUpdateView(generics.GenericAPIView):
         return Response({"detail": "Position mise à jour."})
 
 
-class WorkerLocationSerializer(drf_serializers.Serializer):
-    id = drf_serializers.UUIDField()
-    name = drf_serializers.CharField()
-    lat = drf_serializers.FloatField()
-    lng = drf_serializers.FloatField()
-    last_update = drf_serializers.DateTimeField()
+def public_name(user, fallback):
+    """Prénom + initiale du nom : jamais le numéro de téléphone."""
+    if not user.first_name:
+        return fallback
+    initial = f" {user.last_name[0]}." if user.last_name else ""
+    return f"{user.first_name}{initial}"
 
 
 class NearbyWorkersView(generics.GenericAPIView):
     """
-    GET /api/v1/tracking/nearby/?lat=12.36&lng=-1.53&type=courier
-    Retourne les travailleurs disponibles près d'une position.
+    GET /api/v1/tracking/nearby/?lat=12.64&lng=-8.00&type=courier&radius=5
+    Travailleurs disponibles autour d'un point, pour la carte du client.
+    Réservé aux clients et au staff ; rayon plafonné (NEARBY_MAX_RADIUS_KM) ;
+    position arrondie à environ 100 m ; `id` = identifiant du coursier/chauffeur
+    (celui qu'attend `preferred_courier` en attribution directe).
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsClientOrStaff]
 
     def get(self, request):
-        lat = float(request.query_params.get("lat", 0))
-        lng = float(request.query_params.get("lng", 0))
-        worker_type = request.query_params.get("type", "courier")
-        radius_km = float(request.query_params.get("radius", 5))
-
+        from django.conf import settings
         from django.contrib.gis.geos import Point
         from django.contrib.gis.measure import D
+        from apps.couriers.models import Courier
+        from apps.drivers.models import Driver
 
+        try:
+            lat = float(request.query_params["lat"])
+            lng = float(request.query_params["lng"])
+            radius_km = float(request.query_params.get("radius", 5))
+        except (KeyError, ValueError):
+            return Response({"detail": "Paramètres lat, lng (et radius) numériques requis."}, status=400)
+        radius_km = max(0.1, min(radius_km, settings.NEARBY_MAX_RADIUS_KM))
+
+        is_driver = request.query_params.get("type", "courier") == "driver"
+        model, label = (Driver, "Chauffeur") if is_driver else (Courier, "Coursier")
         point = Point(lng, lat, srid=4326)
-        workers = []
+        qs = model.objects.filter(
+            is_available=True, last_known_location__distance_lte=(point, D(km=radius_km)),
+        ).select_related("user")
 
-        if worker_type == "courier":
-            from apps.couriers.models import Courier
-            qs = Courier.objects.filter(
-                is_available=True,
-                last_known_location__distance_lte=(point, D(km=radius_km)),
-            ).select_related("user")
-            for c in qs:
-                if c.last_known_location:
-                    workers.append({
-                        "id": str(c.user.id),
-                        "name": c.user.get_full_name(),
-                        "lat": c.last_known_location.y,
-                        "lng": c.last_known_location.x,
-                        "last_update": c.last_location_update,
-                        "rating": float(c.rating),
-                    })
-        elif worker_type == "driver":
-            from apps.drivers.models import Driver
-            qs = Driver.objects.filter(
-                is_available=True,
-                last_known_location__distance_lte=(point, D(km=radius_km)),
-            ).select_related("user")
-            for d in qs:
-                if d.last_known_location:
-                    workers.append({
-                        "id": str(d.user.id),
-                        "name": d.user.get_full_name(),
-                        "lat": d.last_known_location.y,
-                        "lng": d.last_known_location.x,
-                        "last_update": d.last_location_update,
-                        "rating": float(d.rating),
-                    })
-
+        workers = [{
+            "id": str(w.id),
+            "name": public_name(w.user, label),
+            "lat": round(w.last_known_location.y, 3),
+            "lng": round(w.last_known_location.x, 3),
+            "last_update": w.last_location_update,
+            "rating": float(w.rating),
+        } for w in qs if w.last_known_location]
         return Response({"workers": workers, "count": len(workers)})

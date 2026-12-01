@@ -74,6 +74,7 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
     filterset_fields = ["status"]
     ordering_fields = ["created_at"]
+    ordering = ["-created_at"]  # historique du plus récent au plus ancien
 
     def get_throttles(self):
         if self.action == "create":
@@ -81,13 +82,22 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
         return super().get_throttles()
 
     def get_queryset(self):
+        from django.db.models import Q
+
         user = self.request.user
         if user.is_staff:
             return ServiceRequest.objects.select_related("client", "courier__user").all()
         if user.user_type == "courier":
-            return ServiceRequest.objects.select_related("client").filter(
-                courier__user=user
-            ) | ServiceRequest.objects.filter(status=RequestStatus.PENDING)
+            mine = ServiceRequest.objects.filter(courier__user=user)
+            if self.action == "list":
+                return mine  # « Mes livraisons » : uniquement les siennes
+            # Détail ou acceptation d'une demande qu'il peut prendre (coordonnées
+            # du client masquées par le serializer tant qu'il ne l'a pas acceptée)
+            courier = getattr(user, "courier_profile", None)
+            open_requests = ServiceRequest.objects.filter(status=RequestStatus.PENDING).filter(
+                Q(assignment_type=AssignmentType.BROADCAST) | Q(preferred_courier=courier)
+            )
+            return mine | open_requests
         return ServiceRequest.objects.select_related("courier__user").filter(client=user)
 
     def get_permissions(self):
@@ -333,6 +343,7 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
     filterset_fields = ["status"]
     ordering_fields = ["created_at"]
+    ordering = ["-created_at"]
 
     def get_throttles(self):
         if self.action == "create":
@@ -344,9 +355,10 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
         if user.is_staff:
             return RideRequest.objects.select_related("client", "driver__user").all()
         if user.user_type == "driver":
-            return RideRequest.objects.filter(
-                driver__user=user
-            ) | RideRequest.objects.filter(status=RideStatus.PENDING)
+            mine = RideRequest.objects.filter(driver__user=user)
+            if self.action == "list":
+                return mine  # « Mes courses » : uniquement les siennes
+            return mine | RideRequest.objects.filter(status=RideStatus.PENDING)
         return RideRequest.objects.select_related("driver__user").filter(client=user)
 
     def get_permissions(self):
