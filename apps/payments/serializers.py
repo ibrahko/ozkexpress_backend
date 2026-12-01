@@ -45,11 +45,21 @@ class InitiatePaymentSerializer(serializers.Serializer):
 
 class WalletSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
+    # Commissions dues sur les paiements reçus en direct, et plafond avant blocage
+    commission_debt = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    debt_limit = serializers.SerializerMethodField()
 
     class Meta:
         model = Wallet
-        fields = ["id", "user_name", "balance", "total_earned", "total_withdrawn", "currency"]
+        fields = [
+            "id", "user_name", "balance", "total_earned", "total_withdrawn", "currency",
+            "commission_debt", "debt_limit",
+        ]
         read_only_fields = fields
+
+    def get_debt_limit(self, obj):
+        from django.conf import settings
+        return settings.COMMISSION_DEBT_LIMIT
 
 
 class WithdrawalRequestSerializer(serializers.ModelSerializer):

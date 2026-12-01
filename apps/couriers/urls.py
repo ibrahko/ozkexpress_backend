@@ -4,11 +4,12 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+from apps.workforce.serializers import MOMO_FIELDS, MomoFieldsMixin
 from core.permissions import IsCourier
 from .models import Courier, CourierEarning, FavoriteCourier
 
 
-class CourierSerializer(serializers.ModelSerializer):
+class CourierSerializer(MomoFieldsMixin, serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
     phone = serializers.CharField(source="user.phone", read_only=True)
     avatar = serializers.ImageField(source="user.avatar", read_only=True)
@@ -21,6 +22,7 @@ class CourierSerializer(serializers.ModelSerializer):
             "license_number", "max_package_size", "accepts_fragile", "accepts_documents",
             "delivery_zone_radius_km", "service_area",
             "rating", "total_trips", "is_available", "last_location_update",
+            *MOMO_FIELDS,
         ]
         # Statut et disponibilité : changés uniquement par go_online/go_offline,
         # le cycle des commandes et le back-office (validation, suspension).

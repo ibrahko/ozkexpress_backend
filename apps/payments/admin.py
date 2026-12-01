@@ -3,7 +3,7 @@ from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import action, display
 
 from apps.backoffice.utils import STATUS_COLORS, fcfa, run_bulk
-from .models import Transaction, Wallet, WithdrawalRequest
+from .models import CommissionSettlement, Transaction, Wallet, WithdrawalRequest
 
 
 @admin.register(Transaction)
@@ -42,6 +42,33 @@ class WithdrawalInline(TabularInline):
         return False
 
 
+class SettlementInline(TabularInline):
+    model = CommissionSettlement
+    extra = 0
+    fields = ["created_at", "amount", "method", "reference", "recorded_by"]
+    readonly_fields = fields
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class DebtFilter(admin.SimpleListFilter):
+    title = "commissions dues"
+    parameter_name = "debt"
+
+    def lookups(self, request, model_admin):
+        return [("any", "Doit des commissions"), ("over", "Au-delà du plafond (bloqué)")]
+
+    def queryset(self, request, queryset):
+        from django.conf import settings
+        if self.value() == "any":
+            return queryset.filter(balance__lt=0)
+        if self.value() == "over":
+            return queryset.filter(balance__lt=-settings.COMMISSION_DEBT_LIMIT)
+        return queryset
+
+
 @admin.register(Wallet)
 class WalletAdmin(ModelAdmin):
     """
@@ -49,11 +76,11 @@ class WalletAdmin(ModelAdmin):
     jamais à la main : ils évoluent avec les livraisons et les retraits.
     """
     list_display = ["user", "user_type", "balance_display", "earned", "withdrawn", "updated_at"]
-    list_filter = ["user__user_type"]
+    list_filter = [DebtFilter, "user__user_type"]
     search_fields = ["user__phone", "user__first_name", "user__last_name"]
     list_select_related = ["user"]
     readonly_fields = ["user", "balance", "total_earned", "total_withdrawn", "currency", "created_at", "updated_at"]
-    inlines = [WithdrawalInline]
+    inlines = [SettlementInline, WithdrawalInline]
     ordering = ["balance"]
 
     def has_add_permission(self, request):
@@ -128,3 +155,44 @@ class WithdrawalRequestAdmin(ModelAdmin):
     def reject(self, request, queryset):
         run_bulk(self, request, queryset, "reject", "retrait(s) refusé(s)",
                  note=f"Refusé par {request.user.phone}")
+
+
+@admin.register(CommissionSettlement)
+class CommissionSettlementAdmin(ModelAdmin):
+    """
+    Saisie des commissions réglées par les travailleurs (Orange Money, Wave ou
+    espèces au bureau). À l'enregistrement, le montant est ajouté au portefeuille.
+    Un règlement ne se modifie ni ne se supprime : en cas d'erreur, saisir un
+    nouveau règlement et le signaler dans la note.
+    """
+    list_display = ["created_at", "worker", "amount_display", "method", "reference", "balance_after", "recorded_by"]
+    list_filter = ["method"]
+    search_fields = ["wallet__user__phone", "wallet__user__last_name", "reference"]
+    list_select_related = ["wallet__user", "recorded_by"]
+    autocomplete_fields = ["wallet"]
+    fields = ["wallet", "amount", "method", "reference", "note"]
+    date_hierarchy = "created_at"
+
+    def has_change_permission(self, request, obj=None):
+        return obj is None and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.recorded_by = request.user
+            super().save_model(request, obj, form, change)
+
+    @display(description="Travailleur", ordering="wallet__user__last_name")
+    def worker(self, obj):
+        user = obj.wallet.user
+        return f"{user.get_full_name() or user.phone} ({user.get_user_type_display()})"
+
+    @display(description="Montant", ordering="amount")
+    def amount_display(self, obj):
+        return fcfa(obj.amount)
+
+    @display(description="Solde actuel")
+    def balance_after(self, obj):
+        return fcfa(obj.wallet.balance)

@@ -24,6 +24,7 @@ class PendingValidationFilter(admin.SimpleListFilter):
         return [
             ("pending", "En attente de validation"),
             ("placeholder", "Infos véhicule provisoires (TMP-…)"),
+            ("momo", "Numéro Mobile Money à vérifier"),
         ]
 
     def queryset(self, request, queryset):
@@ -31,6 +32,8 @@ class PendingValidationFilter(admin.SimpleListFilter):
             return queryset.filter(status=WorkerStatus.PENDING)
         if self.value() == "placeholder":
             return queryset.filter(vehicle_plate__startswith="TMP-")
+        if self.value() == "momo":
+            return queryset.exclude(momo_phone="").filter(momo_verified_at__isnull=True)
         return queryset
 
 
@@ -40,7 +43,7 @@ class BaseWorkerAdmin(ModelAdmin):
 
     list_display = [
         "worker_name", "phone", "status_badge", "plate", "vehicle_type",
-        "rating", "total_trips", "wallet_balance", "documents_state",
+        "rating", "total_trips", "wallet_balance", "documents_state", "momo_state",
     ]
     list_filter = [PendingValidationFilter, "status", "vehicle_type", "is_available"]
     search_fields = ["user__phone", "user__first_name", "user__last_name", "vehicle_plate", "license_number"]
@@ -48,10 +51,10 @@ class BaseWorkerAdmin(ModelAdmin):
     autocomplete_fields = ["user"]
     readonly_fields = [
         "rating", "total_trips", "total_earnings", "last_known_location_display",
-        "last_location_update", "earnings_link", "created_at", "updated_at",
+        "last_location_update", "earnings_link", "created_at", "updated_at", "momo_verified_at",
     ]
     inlines = [WorkerDocumentInline]
-    actions = ["approve_workers", "suspend_workers"]
+    actions = ["approve_workers", "suspend_workers", "verify_momo"]
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("documents")
@@ -89,6 +92,14 @@ class BaseWorkerAdmin(ModelAdmin):
             return "todo", f"{pending} à vérifier"
         return "ok", f"{len(docs)} vérifiés"
 
+    @display(description="Mobile Money", label={"ok": "success", "todo": "warning", "none": "info"})
+    def momo_state(self, obj):
+        if not obj.momo_phone:
+            return "none", "—"
+        if obj.momo_verified_at:
+            return "ok", f"{obj.get_momo_provider_display()} vérifié"
+        return "todo", "À vérifier"
+
     @display(description="Dernière position")
     def last_known_location_display(self, obj):
         p = obj.last_known_location
@@ -111,3 +122,7 @@ class BaseWorkerAdmin(ModelAdmin):
     @action(description="Suspendre les comptes sélectionnés")
     def suspend_workers(self, request, queryset):
         run_bulk(self, request, queryset, "suspend", "compte(s) suspendu(s)")
+
+    @action(description="Numéro Mobile Money vérifié (titulaire = travailleur)")
+    def verify_momo(self, request, queryset):
+        run_bulk(self, request, queryset, "verify_momo", "numéro(s) Mobile Money vérifié(s)")

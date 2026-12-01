@@ -9,7 +9,7 @@ from core.permissions import IsClient, IsCourier, IsDriver
 from core.throttles import ServiceCreateThrottle
 from .models import (
     ServiceRequest, RideRequest, RequestStatus, RideStatus,
-    CancellationReason, AssignmentType, Message, Zone,
+    CancellationReason, AssignmentType, Message, PaymentMethod, Zone,
 )
 from .serializers import (
     ServiceRequestSerializer, RideRequestSerializer, RatingSerializer, MessageSerializer,
@@ -185,6 +185,8 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
             .select_related("client")
             .filter(Q(assignment_type=AssignmentType.BROADCAST) | Q(preferred_courier=courier))
         )
+        if not courier.has_verified_momo:  # il ne pourrait pas les accepter
+            qs = qs.exclude(payment_method=PaymentMethod.MOMO_COURIER)
 
         # Rayon de diffusion : filtrage par distance au point de récupération,
         # avec escalade automatique selon l'ancienneté de la demande (P5).
@@ -289,9 +291,17 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
         return Response({"detail": "Livraison en cours."})
 
     @action(detail=True, methods=["post"], permission_classes=[IsCourier])
-    def deliver(self, request, pk=None):
-        """POST /api/v1/services/{id}/deliver/ — livraison terminée."""
+    def payment_received(self, request, pk=None):
+        """POST /api/v1/services/{id}/payment_received/ — espèces ou Mobile Money reçus par le coursier."""
         req = self._get_assigned(request)
+        req.mark_payment_received()
+        return Response({"detail": "Paiement confirmé.", "payment_received_at": req.payment_received_at})
+
+    @action(detail=True, methods=["post"], permission_classes=[IsCourier])
+    def deliver(self, request, pk=None):
+        """POST /api/v1/services/{id}/deliver/ — livraison terminée (paiement confirmé si payé au coursier)."""
+        req = self._get_assigned(request)
+        req.ensure_payment_collected()
         req.mark_delivered()
         return Response({"detail": "Livraison effectuée avec succès."})
 

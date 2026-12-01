@@ -1,3 +1,4 @@
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 from core.models import BaseModel
@@ -118,6 +119,11 @@ class Wallet(BaseModel):
     # Les mises à jour passent par des expressions F() (calcul fait par la base) :
     # deux opérations simultanées ne peuvent pas s'écraser l'une l'autre.
 
+    @property
+    def commission_debt(self):
+        """Commissions dues à OZK : la part négative du solde."""
+        return -self.balance if self.balance < 0 else 0
+
     def credit(self, amount):
         self._apply(balance=amount, total_earned=amount)
 
@@ -154,6 +160,44 @@ class Wallet(BaseModel):
         else:
             wallet._apply(balance=net, total_earned=net)
         return wallet
+
+
+class SettlementMethod(models.TextChoices):
+    ORANGE_MONEY = "orange_money", "Orange Money"
+    WAVE = "wave", "Wave"
+    CASH = "cash", "Espèces (au bureau)"
+
+
+class CommissionSettlement(BaseModel):
+    """
+    Règlement par un travailleur des commissions dues sur les paiements reçus
+    en direct (espèces, Mobile Money). Saisi au back-office, jamais modifié ni
+    supprimé : à l'enregistrement, le montant est ajouté au solde du portefeuille.
+    """
+    wallet = models.ForeignKey(Wallet, on_delete=models.PROTECT, related_name="settlements")
+    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(1)])
+    method = models.CharField(max_length=20, choices=SettlementMethod.choices)
+    reference = models.CharField(max_length=100, blank=True, help_text="ID de transaction Orange Money / Wave")
+    note = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="recorded_settlements"
+    )
+
+    class Meta:
+        verbose_name = "Règlement de commission"
+        verbose_name_plural = "Règlements de commission"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Règlement {self.amount} F — {self.wallet.user.get_full_name() or self.wallet.user.phone}"
+
+    def save(self, *args, **kwargs):
+        from django.db import transaction
+        creating = self._state.adding
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if creating:
+                self.wallet._apply(balance=self.amount)
 
 
 class WithdrawalRequest(BaseModel):

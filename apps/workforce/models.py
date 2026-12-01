@@ -23,6 +23,17 @@ class WorkerPendingValidation(BusinessLogicError):
         )
 
 
+class WorkerDebtTooHigh(BusinessLogicError):
+    status_code = 403
+    default_code = "commission_debt"
+
+    def __init__(self, debt, limit):
+        super().__init__(
+            f"Commissions dues : {int(debt)} F (plafond {int(limit)} F). "
+            "Réglez-les à OzkExpress pour vous remettre en ligne."
+        )
+
+
 class WorkerStatus(models.TextChoices):
     PENDING = "pending", "En attente de validation"
     ACTIVE = "active", "Actif"
@@ -42,6 +53,11 @@ class VehicleType(models.TextChoices):
     TRICYCLE = "tricycle", "Tricycle (Katakatani)"
     CAR = "car", "Voiture"
     VAN = "van", "Van / Fourgonnette"
+
+
+class MomoProvider(models.TextChoices):
+    ORANGE_MONEY = "orange_money", "Orange Money"
+    WAVE = "wave", "Wave"
 
 
 class DocumentType(models.TextChoices):
@@ -108,6 +124,14 @@ class BaseWorker(BaseModel):
     # ── Permis de conduire ────────────────────────────────────
     license_number = models.CharField(max_length=50, unique=True)
 
+    # ── Mobile Money : le client paie directement le travailleur ──
+    momo_provider = models.CharField(max_length=20, choices=MomoProvider.choices, blank=True)
+    momo_phone = models.CharField(max_length=20, blank=True, help_text="Numéro Orange Money ou Wave (+223…)")
+    momo_verified_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="Vérifié par le back-office : le titulaire du numéro est bien le travailleur",
+    )
+
     # GPS temps réel
     last_known_location = gis_models.PointField(null=True, blank=True, srid=4326)
     last_location_update = models.DateTimeField(null=True, blank=True)
@@ -139,11 +163,23 @@ class BaseWorker(BaseModel):
     def is_pending(self):
         return self.status == WorkerStatus.PENDING
 
+    @property
+    def commission_debt(self):
+        """Commissions dues à OZK (paiements reçus en direct) : solde négatif du portefeuille."""
+        from decimal import Decimal
+        from apps.payments.models import Wallet
+        balance = Wallet.objects.filter(user_id=self.user_id).values_list("balance", flat=True).first()
+        return max(Decimal("0"), -(balance or Decimal("0")))
+
     def ensure_can_work(self):
+        from django.conf import settings
         if self.is_suspended:
             raise WorkerSuspended()
         if self.is_pending:
             raise WorkerPendingValidation()
+        limit = settings.COMMISSION_DEBT_LIMIT
+        if self.commission_debt > limit:
+            raise WorkerDebtTooHigh(self.commission_debt, limit)
 
     def _set_presence(self, status, available):
         if self.status in BACKOFFICE_STATUSES:
@@ -176,6 +212,19 @@ class BaseWorker(BaseModel):
         self.status = WorkerStatus.SUSPENDED
         self.is_available = False
         self.save(update_fields=["status", "is_available", "updated_at"])
+
+    # ── Mobile Money ──
+    @property
+    def has_verified_momo(self):
+        return bool(self.momo_provider and self.momo_phone and self.momo_verified_at)
+
+    def verify_momo(self):
+        """Back-office : le nom du titulaire du numéro correspond au travailleur."""
+        from django.utils import timezone
+        if not (self.momo_provider and self.momo_phone):
+            raise BusinessLogicError("Aucun numéro Mobile Money renseigné.")
+        self.momo_verified_at = timezone.now()
+        self.save(update_fields=["momo_verified_at", "updated_at"])
 
     def update_location(self, latitude: float, longitude: float):
         from django.utils import timezone

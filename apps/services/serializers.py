@@ -43,6 +43,8 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
     courier_phone = serializers.SerializerMethodField()
     courier_vehicle = serializers.SerializerMethodField()
     courier_location = serializers.SerializerMethodField()
+    # Paiement direct au coursier : où envoyer l'argent (visible après acceptation)
+    courier_momo = serializers.SerializerMethodField()
 
     class Meta:
         model = ServiceRequest
@@ -54,6 +56,7 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             "package_description", "package_size", "is_fragile", "estimated_weight_kg",
             "estimated_price", "final_price", "distance_km", "tip_amount",
             "assignment_type", "broadcast_radius_km", "preferred_courier", "payment_method",
+            "payment_received_at", "courier_momo",
             "status", "status_display",
             "accepted_at", "picked_up_at", "delivered_at", "cancelled_at",
             "client_rating", "client_review", "created_at",
@@ -61,9 +64,20 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id", "status", "courier",
             # P1 : le tarif et la distance sont calculés côté serveur
-            "estimated_price", "final_price", "distance_km", "tip_amount",
+            "estimated_price", "final_price", "distance_km", "tip_amount", "payment_received_at",
             "accepted_at", "picked_up_at", "delivered_at", "cancelled_at", "created_at",
         ]
+
+    def get_courier_momo(self, obj):
+        c = obj.courier
+        if obj.payment_method != "momo_courier" or not c or not c.has_verified_momo:
+            return None
+        return {
+            "provider": c.momo_provider,
+            "provider_label": c.get_momo_provider_display(),
+            "phone": c.momo_phone,
+            "holder": c.user.get_full_name(),
+        }
 
     def get_courier_name(self, obj):
         if obj.courier:
@@ -110,6 +124,11 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
         if data.get("assignment_type") == "direct" and not data.get("preferred_courier"):
             raise serializers.ValidationError(
                 {"preferred_courier": "Requis en attribution directe."}
+            )
+        preferred = data.get("preferred_courier")
+        if data.get("payment_method") == "momo_courier" and preferred and not preferred.has_verified_momo:
+            raise serializers.ValidationError(
+                {"payment_method": "Ce coursier n'accepte pas encore le Mobile Money. Choisissez « Espèces »."}
             )
         return data
 

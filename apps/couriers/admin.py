@@ -18,6 +18,7 @@ class CourierAdmin(BaseWorkerAdmin):
             "vehicle_plate", "chassis_number", "license_number",
         )}),
         ("Échéances réglementaires", {"fields": ("insurance_expiry", "vignette_expiry", "technical_visit_expiry")}),
+        ("Mobile Money", {"fields": ("momo_provider", "momo_phone", "momo_verified_at")}),
         ("Colis acceptés", {"fields": (
             "max_package_size", "accepts_fragile", "accepts_documents", "delivery_zone_radius_km",
         )}),

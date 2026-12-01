@@ -129,6 +129,7 @@ class AssignedWorkerApiTests(TestCase):
         self.assertEqual(self.post(self.courier.user, "accept").status_code, 200)
         self.assertEqual(self.post(self.courier.user, "pickup").status_code, 200)
         self.assertEqual(self.post(self.courier.user, "start").status_code, 200)
+        self.assertEqual(self.post(self.courier.user, "payment_received").status_code, 200)
         self.assertEqual(self.post(self.courier.user, "deliver").status_code, 200)
         # Double appui sur « Livré » : refusé, pas de second gain
         self.assertEqual(self.post(self.courier.user, "deliver").status_code, 409)

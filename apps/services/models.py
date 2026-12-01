@@ -31,10 +31,36 @@ class AssignmentType(models.TextChoices):
 class PaymentMethod(models.TextChoices):
     """Moyens de paiement proposés par l'app mobile (écran C3)."""
     CASH = "cash", "Espèces"
+    MOMO_COURIER = "momo_courier", "Mobile Money au coursier"
     ORANGE_MONEY = "orange_money", "Orange Money"
     MTN_MOMO = "mtn_momo", "MTN MoMo"
     WAVE = "wave", "Wave"
     STRIPE = "stripe", "Carte bancaire"
+
+
+# Le client paie le coursier directement : OZK n'encaisse rien, le coursier
+# doit la commission (même comptabilité que les espèces).
+PAID_TO_COURIER = {PaymentMethod.CASH, PaymentMethod.MOMO_COURIER}
+
+
+class PaymentNotConfirmed(BusinessLogicError):
+    """Livraison payée au coursier : il doit confirmer la réception avant « Livré »."""
+    status_code = 409
+    default_code = "payment_not_confirmed"
+
+    def __init__(self):
+        super().__init__("Confirmez d'abord la réception du paiement (« Paiement reçu »).")
+
+
+class MomoNumberRequired(BusinessLogicError):
+    status_code = 403
+    default_code = "momo_required"
+
+    def __init__(self):
+        super().__init__(
+            "Cette commande se paie par Mobile Money au coursier : ajoutez votre numéro "
+            "Orange Money ou Wave dans votre profil et faites-le vérifier."
+        )
 
 
 class InvalidTransition(BusinessLogicError):
@@ -153,6 +179,10 @@ class ServiceRequest(BaseModel):
     payment_method = models.CharField(
         max_length=20, choices=PaymentMethod.choices, default=PaymentMethod.CASH
     )
+    payment_received_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="Le coursier a confirmé avoir reçu le paiement (espèces ou Mobile Money)",
+    )
 
     # Statut
     status = models.CharField(
@@ -189,6 +219,8 @@ class ServiceRequest(BaseModel):
         """Atomique : si deux coursiers acceptent en même temps, un seul gagne."""
         from django.utils import timezone
         courier.ensure_can_work()  # compte en attente ou suspendu : refusé
+        if self.payment_method == PaymentMethod.MOMO_COURIER and not courier.has_verified_momo:
+            raise MomoNumberRequired()
         _transition(
             self, DELIVERY_TRANSITIONS, RequestStatus.ACCEPTED,
             courier=courier, accepted_at=timezone.now(),
@@ -264,10 +296,33 @@ class ServiceRequest(BaseModel):
         confirmé, le client a réglé le coursier en main propre, et la livraison
         est comptée comme payée en espèces (le coursier doit la commission).
         """
-        if self.payment_method == PaymentMethod.CASH:
+        if self.is_paid_to_courier:
             return False
         from apps.payments.models import PaymentStatus, Transaction
         return Transaction.objects.filter(service_request=self, status=PaymentStatus.COMPLETED).exists()
+
+    @property
+    def is_paid_to_courier(self) -> bool:
+        return self.payment_method in PAID_TO_COURIER
+
+    def mark_payment_received(self):
+        """
+        Le coursier confirme avoir reçu le paiement, en vérifiant le SMS de son
+        opérateur pour le Mobile Money (jamais l'écran du client). Idempotent.
+        """
+        from django.utils import timezone
+        if not self.is_paid_to_courier:
+            raise BusinessLogicError("Cette commande est payée à OzkExpress, pas au coursier.")
+        if self.status not in (RequestStatus.ACCEPTED, RequestStatus.PICKUP, RequestStatus.IN_PROGRESS):
+            raise InvalidTransition("Le paiement se confirme pendant la livraison.")
+        type(self).objects.filter(pk=self.pk, payment_received_at__isnull=True).update(
+            payment_received_at=timezone.now()
+        )
+        self.refresh_from_db(fields=["payment_received_at"])
+
+    def ensure_payment_collected(self):
+        if self.is_paid_to_courier and self.payment_received_at is None:
+            raise PaymentNotConfirmed()
 
     def cancel(self, reason: str = CancellationReason.OTHER, note: str = ""):
         from django.utils import timezone

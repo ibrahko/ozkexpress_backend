@@ -285,7 +285,11 @@ SWIFTSMS_SMPP_TIMEOUT = env.int("SWIFTSMS_SMPP_TIMEOUT", default=10)
 
 # Moyens de paiement proposés aux clients. N'ajouter un moyen (orange_money,
 # wave, stripe) que lorsque son paiement est branché de bout en bout dans l'app.
-PAYMENT_METHODS_ENABLED = env.list("PAYMENT_METHODS_ENABLED", default=["cash"])
+PAYMENT_METHODS_ENABLED = env.list("PAYMENT_METHODS_ENABLED", default=["cash", "momo_courier"])
+
+# Plafond des commissions dues par un travailleur (paiements reçus en direct, F CFA).
+# Au-delà, il ne peut plus se mettre en ligne ni accepter de course avant de régler.
+COMMISSION_DEBT_LIMIT = env.int("COMMISSION_DEBT_LIMIT", default=5000)
 
 # Stripe
 STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")
@@ -417,6 +421,7 @@ UNFOLD = {
                 "items": [
                     _nav("Demandes de retrait", "account_balance", "admin:payments_withdrawalrequest_changelist"),
                     _nav("Portefeuilles", "wallet", "admin:payments_wallet_changelist"),
+                    _nav("Règlements de commission", "price_check", "admin:payments_commissionsettlement_changelist"),
                     _nav("Transactions", "receipt_long", "admin:payments_transaction_changelist"),
                     _nav("Gains coursiers", "payments", "admin:couriers_courierearning_changelist"),
                     _nav("Gains chauffeurs", "payments", "admin:drivers_driverearning_changelist"),

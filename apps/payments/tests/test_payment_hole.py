@@ -53,13 +53,14 @@ class EnabledPaymentMethodsTests(TestCase):
     def order(self, method):
         return self.api.post("/api/v1/services/", {**ORDER, "payment_method": method}, format="json")
 
-    def test_par_defaut_especes_uniquement(self):
+    def test_par_defaut_especes_et_mobile_money_au_coursier(self):
         methods = self.api.get("/api/v1/payments/methods/").data["methods"]
-        self.assertEqual([m["value"] for m in methods], ["cash"])
+        self.assertEqual([m["value"] for m in methods], ["cash", "momo_courier"])
         self.assertEqual(self.order("cash").status_code, 201)
+        self.assertEqual(self.order("momo_courier").status_code, 201)
         for method in ("wave", "orange_money", "mtn_momo", "stripe"):
             self.assertEqual(self.order(method).status_code, 400, method)
-        self.assertEqual(ServiceRequest.objects.count(), 1)
+        self.assertEqual(ServiceRequest.objects.count(), 2)
 
     @override_settings(PAYMENT_METHODS_ENABLED=["cash", "wave"])
     def test_moyen_ouvert_par_reglage(self):

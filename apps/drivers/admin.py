@@ -19,6 +19,7 @@ class DriverAdmin(BaseWorkerAdmin):
             "passenger_capacity", "owns_vehicle",
         )}),
         ("Échéances réglementaires", {"fields": ("insurance_expiry", "vignette_expiry", "technical_visit_expiry")}),
+        ("Mobile Money", {"fields": ("momo_provider", "momo_phone", "momo_verified_at")}),
         ("Activité", {"fields": (
             "rating", "total_trips", "total_earnings", "earnings_link",
             "last_known_location_display", "last_location_update", "created_at", "updated_at",
