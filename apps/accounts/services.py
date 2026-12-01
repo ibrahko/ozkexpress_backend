@@ -104,9 +104,13 @@ class OTPService:
         """
         Canal principal selon OTP_CHANNEL : "swiftsms" (SMPP SwiftSMSPro),
         "whatsapp" ou "sms" (Twilio). Twilio sert de secours s'il est configuré.
+        "console" : aucun envoi (développement : le code s'affiche dans le
+        terminal en DEBUG ; hors DEBUG la demande échoue).
         False si rien n'est parti.
         """
         from core import smpp
+        if settings.OTP_CHANNEL == "console":
+            return False
         if settings.OTP_CHANNEL == "swiftsms" and smpp.is_configured():
             if smpp.send_sms(phone, cls.otp_message(code)):
                 return True

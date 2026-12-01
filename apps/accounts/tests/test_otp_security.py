@@ -133,3 +133,21 @@ class NormalizePhonesMigrationTests(TestCase):
         for user, expected in ((local, "+22376123450"), (taken, "76123451"), (invalid, "12345")):
             user.refresh_from_db()
             self.assertEqual(user.phone, expected)
+
+
+@override_settings(OTP_CHANNEL="console", **TWILIO)
+class OtpConsoleChannelTests(TestCase):
+    """OTP_CHANNEL=console : aucun SMS, même avec Twilio configuré dans le .env."""
+
+    def test_aucun_envoi_et_code_affiche_en_developpement(self):
+        with override_settings(DEBUG=True), \
+             mock.patch.object(OTPService, "send_sms") as sms, \
+             mock.patch("apps.accounts.services.logger") as log:
+            self.assertTrue(OTPService.request_otp(PHONE))
+        sms.assert_not_called()
+        self.assertIn(OTPCode.objects.get(phone=PHONE).code, logged_text(log))
+
+    def test_refuse_hors_developpement(self):
+        with override_settings(DEBUG=False), mock.patch.object(OTPService, "send_sms") as sms:
+            self.assertFalse(OTPService.request_otp(PHONE))
+        sms.assert_not_called()

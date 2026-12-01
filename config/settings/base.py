@@ -17,7 +17,11 @@ if os.name == "nt":
         GEOS_LIBRARY_PATH = _geos
 
 env = environ.Env(DEBUG=(bool, False))
-READ_DOT_ENV_FILE = env.bool("DJANGO_READ_DOT_ENV_FILE", default=False)
+# Le .env (local uniquement : jamais versionné ni déployé) est lu s'il existe.
+# Avant, il fallait DJANGO_READ_DOT_ENV_FILE dans l'environnement du terminal :
+# la mettre dans le .env lui-même ne suffisait pas, et le serveur ignorait le fichier.
+# Les variables déjà définies (Railway, terminal) restent prioritaires.
+READ_DOT_ENV_FILE = env.bool("DJANGO_READ_DOT_ENV_FILE", default=False) or (BASE_DIR / ".env").is_file()
 if READ_DOT_ENV_FILE:
     env.read_env(str(BASE_DIR / ".env"))
 
