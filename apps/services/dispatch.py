@@ -40,8 +40,13 @@ class AnnouncesToWorkers:
     """Mixin de modèle : une nouvelle demande en attente est annoncée aux travailleurs."""
     DISPATCH_KIND = ""
 
+    @property
+    def dispatch_kind(self) -> str:
+        """Qui reçoit cette demande : « courier » ou « driver »."""
+        return self.DISPATCH_KIND
+
     def save(self, *args, **kwargs):
         created = self._state.adding
         super().save(*args, **kwargs)
         if created and self.status == "pending":
-            announce(self.DISPATCH_KIND)
+            announce(self.dispatch_kind)

@@ -54,6 +54,14 @@ class CourierEarning(BaseModel):
         null=True,
         related_name="courier_earning",
     )
+    # Course à moto (transport d'un client) : gain lié à la course
+    ride_request = models.ForeignKey(
+        "services.RideRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="courier_earning",
+    )
     gross_amount = models.DecimalField(max_digits=10, decimal_places=2)
     commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=15.00)
     commission_amount = models.DecimalField(max_digits=10, decimal_places=2)

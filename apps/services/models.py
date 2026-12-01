@@ -79,6 +79,19 @@ DELIVERY_TRANSITIONS = {
 }
 
 
+class RideNotForWorker(BusinessLogicError):
+    """Course à moto proposée à un chauffeur, ou chauffeur privé proposé à un coursier."""
+    status_code = 403
+    default_code = "ride_not_for_worker"
+
+    def __init__(self, for_courier: bool):
+        super().__init__(
+            "Cette course est réservée aux coursiers." if for_courier
+            else "Cette course est réservée aux chauffeurs (le client a son véhicule).",
+            code="ride_not_for_worker",
+        )
+
+
 def _transition(instance, transitions, new_status, **fields):
     """
     Passe `instance` à `new_status` si la machine à états l'autorise.
@@ -105,7 +118,7 @@ def _transition(instance, transitions, new_status, **fields):
         setattr(instance, name, value)
     if current == "pending":  # acceptée ou annulée : elle sort des listes des travailleurs
         from .dispatch import announce
-        announce(instance.DISPATCH_KIND)
+        announce(instance.dispatch_kind)
 
 
 class ServiceRequest(AnnouncesToWorkers, BaseModel):
@@ -358,10 +371,10 @@ RIDE_TRANSITIONS = {
 
 class RideRequest(AnnouncesToWorkers, BaseModel):
     """
-    Demande de course / transport de personnes par un chauffeur.
-    Couvre deux cas :
-      - client avec son véhicule qui veut un chauffeur
-      - client qui loue un véhicule de la flotte avec chauffeur
+    Demande de course / transport de personnes.
+      - course à moto (cas courant) : prise par un coursier ;
+      - « chauffeur privé » (client_has_own_vehicle) ou location de la flotte
+        avec chauffeur : prise par un chauffeur.
     """
     DISPATCH_KIND = "driver"
     client = models.ForeignKey(
@@ -372,6 +385,14 @@ class RideRequest(AnnouncesToWorkers, BaseModel):
     )
     driver = models.ForeignKey(
         "drivers.Driver",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ride_requests",
+    )
+    # Course à moto : le coursier qui transporte le client
+    courier = models.ForeignKey(
+        "couriers.Courier",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -442,20 +463,42 @@ class RideRequest(AnnouncesToWorkers, BaseModel):
             models.Index(fields=["status", "created_at"]),
             models.Index(fields=["client", "status"]),
             models.Index(fields=["driver", "status"]),
+            models.Index(fields=["courier", "status"]),
         ]
 
     def __str__(self):
         return f"Course #{str(self.id)[:8]} - {self.get_status_display()}"
 
-    def accept(self, driver):
-        """Atomique : si deux chauffeurs acceptent en même temps, un seul gagne."""
+    @property
+    def for_courier(self) -> bool:
+        """Course à moto (coursier) ; sinon chauffeur privé ou location avec chauffeur."""
+        return not self.client_has_own_vehicle and self.fleet_rental_id is None
+
+    @property
+    def dispatch_kind(self) -> str:
+        return "courier" if self.for_courier else "driver"
+
+    @property
+    def worker(self):
+        """Coursier ou chauffeur assigné (None tant que la course est en attente)."""
+        return self.courier or self.driver
+
+    def accept(self, worker):
+        """
+        `worker` : Courier (course à moto) ou Driver (chauffeur privé).
+        Atomique : si deux travailleurs acceptent en même temps, un seul gagne.
+        """
         from django.utils import timezone
-        driver.ensure_can_work()  # compte en attente ou suspendu : refusé
+        from apps.couriers.models import Courier
+        is_courier = isinstance(worker, Courier)
+        if is_courier != self.for_courier:
+            raise RideNotForWorker(self.for_courier)
+        worker.ensure_can_work()  # compte en attente ou suspendu : refusé
         _transition(
             self, RIDE_TRANSITIONS, RideStatus.ACCEPTED,
-            driver=driver, accepted_at=timezone.now(),
+            accepted_at=timezone.now(), **{"courier" if is_courier else "driver": worker},
         )
-        driver.set_busy()
+        worker.set_busy()
 
     def start(self):
         from django.utils import timezone
@@ -471,47 +514,56 @@ class RideRequest(AnnouncesToWorkers, BaseModel):
                 self, RIDE_TRANSITIONS, RideStatus.COMPLETED,
                 completed_at=timezone.now(), final_price=final_price,
             )
-            if self.driver:
-                self.driver.set_available()
-                self.driver.total_trips = models.F("total_trips") + 1
-                self.driver.save(update_fields=["total_trips"])
-                self._create_driver_earning()
+            worker = self.worker
+            if worker:
+                worker.set_available()
+                worker.total_trips = models.F("total_trips") + 1
+                worker.save(update_fields=["total_trips"])
+                self._create_worker_earning()
 
     def cancel(self):
         _transition(self, RIDE_TRANSITIONS, RideStatus.CANCELLED)
-        if self.driver:
-            self.driver.set_available()
+        if self.worker:
+            self.worker.set_available()
 
-    def _create_driver_earning(self):
+    def earning_model(self):
+        """Gain d'une course : CourierEarning (moto) ou DriverEarning (chauffeur)."""
+        from apps.couriers.models import CourierEarning
+        from apps.drivers.models import DriverEarning
+        return CourierEarning if self.courier_id else DriverEarning
+
+    def _create_worker_earning(self):
         """
-        Gain du chauffeur = prix − commission entreprise (aligné sur les coursiers).
+        Gain du coursier ou du chauffeur = prix − commission entreprise.
         Commission = frais de service (400 F) de jour ; la nuit, la majoration
-        est en plus répartie 85 % chauffeur / 15 % entreprise (split_night_surcharge).
+        est en plus répartie 85 % travailleur / 15 % entreprise (split_night_surcharge).
         """
         from decimal import Decimal
-        from apps.drivers.models import DriverEarning
         from apps.payments.models import Wallet
         from .pricing import split_night_surcharge
 
-        if self.final_price is None or self.driver is None:
+        worker = self.worker
+        if self.final_price is None or worker is None:
             return
-        if DriverEarning.objects.filter(ride_request=self).exists():
+        Earning = self.earning_model()
+        if Earning.objects.filter(ride_request=self).exists():
             return  # idempotent
 
         gross = Decimal(self.final_price)
         commission, _net = split_night_surcharge(gross, self.distance_km, kind="ride")
         commission = min(commission, gross)
         rate = (commission / gross * Decimal("100")).quantize(Decimal("0.01")) if gross else Decimal("0.00")
-        DriverEarning.objects.create(
-            driver=self.driver,
+        owner = {"courier": worker} if self.courier_id else {"driver": worker}
+        Earning.objects.create(
+            **owner,
             ride_request=self,
             gross_amount=gross,
             commission_rate=rate,
             commission_amount=commission,
             net_amount=gross - commission,
         )
-        # Les courses n'ont pas encore de moyen de paiement : le client paie le chauffeur en espèces
-        Wallet.apply_earning(self.driver.user, net=gross - commission, commission=commission, paid_in_cash=True)
+        # Les courses n'ont pas encore de moyen de paiement : le client paie en espèces
+        Wallet.apply_earning(worker.user, net=gross - commission, commission=commission, paid_in_cash=True)
 
 
 class Zone(BaseModel):

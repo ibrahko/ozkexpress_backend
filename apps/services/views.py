@@ -5,7 +5,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
-from core.permissions import IsClient, IsCourier, IsDriver
+from django.db.models import Q
+from core.permissions import IsClient, IsCourier, IsCourierOrDriver
 from core.throttles import ServiceCreateThrottle
 from .models import (
     ServiceRequest, RideRequest, RequestStatus, RideStatus,
@@ -50,6 +51,60 @@ class QuoteView(APIView):
 ESCALATION_WIDEN_S = 60
 ESCALATION_WIDEN_KM = 10
 ESCALATION_OPEN_S = 180
+
+
+def nearby_pending(qs, worker, direct_to_me=None):
+    """
+    Demandes en attente visibles par `worker` (coursier ou chauffeur) : point
+    de départ dans le rayon de diffusion, élargi avec l'ancienneté de la
+    demande (10 km après 1 min, sans limite après 3 min). `direct_to_me(r)` :
+    demande adressée à ce travailleur, toujours visible. Position inconnue :
+    toutes les demandes.
+    """
+    if not worker.last_known_location:
+        return list(qs)
+    from django.contrib.gis.db.models.functions import Distance
+    from django.utils import timezone
+
+    now = timezone.now()
+    results = []
+    for r in qs.annotate(pickup_distance=Distance("pickup_location", worker.last_known_location)):
+        age_s = (now - r.created_at).total_seconds()
+        if (direct_to_me and direct_to_me(r)) or age_s >= ESCALATION_OPEN_S:
+            results.append(r)
+            continue
+        radius = float(getattr(r, "broadcast_radius_km", None) or 5)
+        if age_s >= ESCALATION_WIDEN_S:
+            radius = max(radius, ESCALATION_WIDEN_KM)
+        if r.pickup_distance is None or r.pickup_distance.km <= radius:
+            results.append(r)
+    return results
+
+
+def update_worker_rating(worker):
+    """Note moyenne du coursier (livraisons + courses) ou du chauffeur (courses)."""
+    from apps.couriers.models import Courier
+    is_courier = isinstance(worker, Courier)
+    rated = {"client_rating__isnull": False}
+    ratings = list(
+        RideRequest.objects.filter(**({"courier": worker} if is_courier else {"driver": worker}), **rated)
+        .values_list("client_rating", flat=True)
+    )
+    if is_courier:
+        ratings += list(ServiceRequest.objects.filter(courier=worker, **rated).values_list("client_rating", flat=True))
+    if ratings:
+        worker.rating = round(sum(ratings) / len(ratings), 2)
+        worker.save(update_fields=["rating"])
+
+
+# Course à moto (coursier) ; les autres (chauffeur privé, location) vont aux chauffeurs
+MOTO_RIDES = Q(client_has_own_vehicle=False, fleet_rental__isnull=True)
+
+
+def ride_worker(user):
+    """Profil qui prend des courses : coursier (moto) ou chauffeur ; None sinon."""
+    name = {"courier": "courier_profile", "driver": "driver_profile"}.get(user.user_type)
+    return getattr(user, name, None) if name else None
 
 
 class CreateListRetrieveViewSet(
@@ -139,7 +194,7 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
         req.save(update_fields=["client_rating", "client_review"])
         # Mettre à jour la note du coursier
         if req.courier:
-            self._update_worker_rating(req.courier)
+            update_worker_rating(req.courier)
         return Response({"detail": "Merci pour votre évaluation."})
 
     @action(detail=True, methods=["post"], permission_classes=[IsClient])
@@ -198,36 +253,8 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
         if not courier.has_verified_momo:  # il ne pourrait pas les accepter
             qs = qs.exclude(payment_method=PaymentMethod.MOMO_COURIER)
 
-        # Rayon de diffusion : filtrage par distance au point de récupération,
-        # avec escalade automatique selon l'ancienneté de la demande (P5).
-        results = list(qs)
-        if courier.last_known_location:
-            from django.utils import timezone
-            from django.contrib.gis.db.models.functions import Distance
-
-            now = timezone.now()
-            annotated = qs.annotate(
-                pickup_distance=Distance("pickup_location", courier.last_known_location)
-            )
-
-            def effective_radius_km(r):
-                """Rayon effectif : élargi avec le temps d'attente. None = illimité."""
-                age_s = (now - r.created_at).total_seconds()
-                if age_s >= ESCALATION_OPEN_S:
-                    return None
-                base = float(r.broadcast_radius_km or 5)
-                if age_s >= ESCALATION_WIDEN_S:
-                    return max(base, ESCALATION_WIDEN_KM)
-                return base
-
-            results = []
-            for r in annotated:
-                if r.preferred_courier_id == courier.id:  # direct : toujours visible
-                    results.append(r)
-                    continue
-                radius = effective_radius_km(r)
-                if radius is None or r.pickup_distance is None or r.pickup_distance.km <= radius:
-                    results.append(r)
+        # Rayon de diffusion élargi avec l'ancienneté ; attribution directe toujours visible
+        results = nearby_pending(qs, courier, direct_to_me=lambda r: r.preferred_courier_id == courier.id)
 
         serializer = self.get_serializer(results, many=True)
         return Response(serializer.data)
@@ -322,21 +349,13 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
             raise PermissionDenied("Cette livraison ne vous est pas assignée.")
         return req
 
-    def _update_worker_rating(self, worker):
-        from django.db.models import Avg
-        avg = ServiceRequest.objects.filter(
-            courier=worker, client_rating__isnull=False
-        ).aggregate(avg=Avg("client_rating"))["avg"]
-        if avg:
-            worker.rating = round(avg, 2)
-            worker.save(update_fields=["rating"])
-
 
 class RideRequestViewSet(CreateListRetrieveViewSet):
     """
     Demandes de course / transport de personnes.
     - Client : crée, consulte, annule, note
-    - Chauffeur : consulte, accepte, démarre, termine
+    - Coursier (course à moto) ou chauffeur (chauffeur privé, location) :
+      consulte, accepte, démarre, termine
     """
     serializer_class = RideRequestSerializer
     permission_classes = [IsAuthenticated]
@@ -353,13 +372,15 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
     def get_queryset(self):
         user = self.request.user
         if user.is_staff:
-            return RideRequest.objects.select_related("client", "driver__user").all()
-        if user.user_type == "driver":
-            mine = RideRequest.objects.filter(driver__user=user)
+            return RideRequest.objects.select_related("client", "driver__user", "courier__user").all()
+        if user.user_type in ("courier", "driver"):
+            is_courier = user.user_type == "courier"
+            mine = RideRequest.objects.filter(**{"courier__user" if is_courier else "driver__user": user})
             if self.action == "list":
                 return mine  # « Mes courses » : uniquement les siennes
-            return mine | RideRequest.objects.filter(status=RideStatus.PENDING)
-        return RideRequest.objects.select_related("driver__user").filter(client=user)
+            kind = MOTO_RIDES if is_courier else ~MOTO_RIDES
+            return mine | RideRequest.objects.filter(kind, status=RideStatus.PENDING)
+        return RideRequest.objects.select_related("driver__user", "courier__user").filter(client=user)
 
     def get_permissions(self):
         if self.action == "create":
@@ -367,47 +388,51 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
         return [IsAuthenticated()]
 
     def _get_assigned(self, request):
-        """Course dont l'utilisateur est le chauffeur assigné (sinon 403)."""
+        """Course dont l'utilisateur est le coursier ou chauffeur assigné (sinon 403)."""
         ride = self.get_object()
-        if ride.driver is None or ride.driver.user_id != request.user.id:
+        if ride.worker is None or ride.worker.user_id != request.user.id:
             raise PermissionDenied("Cette course ne vous est pas assignée.")
         return ride
 
-    @action(detail=False, methods=["get"], permission_classes=[IsDriver])
-    def available(self, request):
-        driver = getattr(request.user, "driver_profile", None)
-        if driver is None:
-            return Response(
-                {"detail": "Profil chauffeur introuvable. Contactez le support."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        driver.ensure_can_work()  # pas de demandes clients pour un compte non validé
-        qs = RideRequest.objects.filter(status=RideStatus.PENDING).select_related("client")
-        serializer = self.get_serializer(qs, many=True)
-        return Response(serializer.data)
+    def _worker_or_403(self, request):
+        worker = ride_worker(request.user)
+        if worker is None:
+            raise PermissionDenied("Profil coursier ou chauffeur introuvable. Contactez le support.")
+        return worker
 
-    @action(detail=True, methods=["post"], permission_classes=[IsDriver])
+    @action(detail=False, methods=["get"], permission_classes=[IsCourierOrDriver])
+    def available(self, request):
+        """
+        GET /api/v1/rides/available/ — courses en attente pour CE travailleur :
+        courses à moto pour un coursier (dans son rayon, élargi avec le temps),
+        chauffeur privé et location avec chauffeur pour un chauffeur.
+        """
+        worker = self._worker_or_403(request)
+        worker.ensure_can_work()  # pas de demandes clients pour un compte non validé
+        is_courier = request.user.user_type == "courier"
+        qs = RideRequest.objects.filter(
+            MOTO_RIDES if is_courier else ~MOTO_RIDES, status=RideStatus.PENDING,
+        ).select_related("client")
+        rides = nearby_pending(qs, worker) if is_courier else list(qs)
+        return Response(self.get_serializer(rides, many=True).data)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsCourierOrDriver])
     def accept(self, request, pk=None):
         ride = self.get_object()
         if ride.status != RideStatus.PENDING:
             return Response({"detail": "Course non disponible."}, status=status.HTTP_400_BAD_REQUEST)
-        driver = getattr(request.user, "driver_profile", None)
-        if driver is None:
-            return Response(
-                {"detail": "Profil chauffeur introuvable. Contactez le support."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        driver.ensure_can_work()
-        ride.accept(driver)
+        worker = self._worker_or_403(request)
+        worker.ensure_can_work()
+        ride.accept(worker)
         return Response(self.get_serializer(ride).data)
 
-    @action(detail=True, methods=["post"], permission_classes=[IsDriver])
+    @action(detail=True, methods=["post"], permission_classes=[IsCourierOrDriver])
     def start(self, request, pk=None):
         ride = self._get_assigned(request)
         ride.start()
         return Response({"detail": "Course démarrée."})
 
-    @action(detail=True, methods=["post"], permission_classes=[IsDriver])
+    @action(detail=True, methods=["post"], permission_classes=[IsCourierOrDriver])
     def complete(self, request, pk=None):
         ride = self._get_assigned(request)
         ride.complete()
@@ -435,20 +460,14 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
         ride.client_rating = serializer.validated_data["rating"]
         ride.client_review = serializer.validated_data.get("review", "")
         ride.save(update_fields=["client_rating", "client_review"])
-        if ride.driver:
-            avg = RideRequest.objects.filter(
-                driver=ride.driver, client_rating__isnull=False
-            ).aggregate(avg=__import__("django.db.models", fromlist=["Avg"]).Avg("client_rating"))["avg"]
-            if avg:
-                ride.driver.rating = round(avg, 2)
-                ride.driver.save(update_fields=["rating"])
+        if ride.worker:
+            update_worker_rating(ride.worker)
         return Response({"detail": "Merci pour votre évaluation."})
 
     @action(detail=True, methods=["post"], permission_classes=[IsClient])
     def tip(self, request, pk=None):
-        """POST /api/v1/rides/{id}/tip/ — pourboire (100 % pour le chauffeur)."""
+        """POST /api/v1/rides/{id}/tip/ — pourboire (100 % pour le coursier ou chauffeur)."""
         from django.db.models import F
-        from apps.drivers.models import DriverEarning
 
         ride = self.get_object()
         if ride.client != request.user:
@@ -465,8 +484,8 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
         delta = amount - ride.tip_amount
         ride.tip_amount = amount
         ride.save(update_fields=["tip_amount", "updated_at"])
-        # Répercuter sur le gain du chauffeur (sans commission sur le pourboire)
-        DriverEarning.objects.filter(ride_request=ride).update(
+        # Répercuter sur le gain du coursier ou chauffeur (sans commission sur le pourboire)
+        ride.earning_model().objects.filter(ride_request=ride).update(
             gross_amount=F("gross_amount") + delta,
             net_amount=F("net_amount") + delta,
         )

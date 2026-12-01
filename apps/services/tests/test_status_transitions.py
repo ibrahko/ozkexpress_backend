@@ -139,6 +139,7 @@ class RideTransitionTests(TestCase):
         self.driver = make_driver()
         self.ride = RideRequest.objects.create(
             client=self.client_user,
+            client_has_own_vehicle=True,  # chauffeur privé : la course va à un chauffeur
             pickup_address="Djélibougou",
             pickup_location=PICKUP,
             dropoff_address="Zone Industrielle",
@@ -171,5 +172,5 @@ class RideTransitionTests(TestCase):
         # net = brut − commission (DriverEarning.save recalcule via le taux)
         self.assertAlmostEqual(float(e.net_amount), 1525, delta=1)
 
-        self.ride._create_driver_earning()
+        self.ride._create_worker_earning()
         self.assertEqual(DriverEarning.objects.filter(ride_request=self.ride).count(), 1)

@@ -132,18 +132,23 @@ class ServiceRequestAdmin(OrderAdminMixin, ModelAdmin):
 
 @admin.register(RideRequest)
 class RideRequestAdmin(OrderAdminMixin, ModelAdmin):
-    list_display = ["short_id", "created_at", "client_display", "driver", "route", "status_badge", "price"]
+    @admin.display(description="Coursier / chauffeur")
+    def worker_display(self, obj):
+        worker = obj.worker
+        return worker.user.get_full_name() or worker.user.phone if worker else "—"
+
+    list_display = ["short_id", "created_at", "client_display", "worker_display", "route", "status_badge", "price"]
     list_filter = ["status", "client_has_own_vehicle"]
-    search_fields = ["id", "client__phone", "client__last_name", "driver__user__phone", "pickup_address", "dropoff_address"]
-    list_select_related = ["client", "driver__user"]
+    search_fields = ["id", "client__phone", "client__last_name", "driver__user__phone", "courier__user__phone", "pickup_address", "dropoff_address"]
+    list_select_related = ["client", "driver__user", "courier__user"]
     readonly_fields = [
-        "client", "driver", "fleet_rental", "pickup_map", "dropoff_map",
+        "client", "courier", "driver", "fleet_rental", "pickup_map", "dropoff_map",
         "estimated_price", "final_price", "distance_km", "duration_minutes", "tip_amount",
         "pickup_zone", "dropoff_zone", "status", "accepted_at", "started_at",
         "completed_at", "cancelled_at", "client_rating", "client_review", "created_at", "updated_at",
     ]
     fieldsets = (
-        ("Course", {"fields": ("status", "client", "driver", "fleet_rental", "client_has_own_vehicle", "passenger_count")}),
+        ("Course", {"fields": ("status", "client", "courier", "driver", "fleet_rental", "client_has_own_vehicle", "passenger_count")}),
         ("Trajet", {"fields": (
             "pickup_address", "pickup_map", "pickup_zone", "dropoff_address", "dropoff_map",
             "dropoff_zone", "special_instructions",

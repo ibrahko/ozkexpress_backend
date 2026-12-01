@@ -74,7 +74,7 @@ class RideStateMachineTests(TestCase):
         self.client_user = User.objects.create_user(phone="+22370000101", user_type="client")
         self.driver = make_driver()
         self.ride = RideRequest.objects.create(
-            client=self.client_user,
+            client=self.client_user, client_has_own_vehicle=True,  # chauffeur privé
             pickup_address="Djélibougou", pickup_location=PICKUP,
             dropoff_address="Zone Industrielle", dropoff_location=DROPOFF,
             estimated_price=Decimal("1925"), distance_km=Decimal("5.68"),
@@ -177,7 +177,7 @@ class WalletOnDeliveryTests(TestCase):
     def test_course_chauffeur_en_especes(self):
         driver = make_driver()
         ride = RideRequest.objects.create(
-            client=self.client_user,
+            client=self.client_user, client_has_own_vehicle=True,  # chauffeur privé
             pickup_address="A", pickup_location=PICKUP,
             dropoff_address="B", dropoff_location=DROPOFF,
             estimated_price=Decimal("1925"), distance_km=Decimal("5.68"),

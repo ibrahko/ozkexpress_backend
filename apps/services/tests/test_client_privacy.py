@@ -83,7 +83,8 @@ class DriverVisibilityTests(TestCase):
         client_user = make_client("+22370500001")
         driver = make_driver("+22372500001", "PV-1001-MD")
         ride = RideRequest.objects.create(
-            client=client_user, pickup_address="Djélibougou", pickup_location=PICKUP,
+            client=client_user, client_has_own_vehicle=True,  # chauffeur privé
+            pickup_address="Djélibougou", pickup_location=PICKUP,
             dropoff_address="Zone Industrielle", dropoff_location=DROPOFF,
         )
         api.force_authenticate(driver.user)

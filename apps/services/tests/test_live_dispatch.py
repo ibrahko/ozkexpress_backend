@@ -69,12 +69,21 @@ class AnnounceTests(TestCase):
             cancelled.cancel()
         self.assertEqual(len(self.couriers.messages()), 2)
 
-    def test_nouvelle_course_annoncee_aux_chauffeurs(self):
+    def make_ride(self, **extra):
+        return RideRequest.objects.create(
+            client=self.client_user, pickup_address="Djélibougou", pickup_location=PICKUP,
+            dropoff_address="Zone Industrielle", dropoff_location=DROPOFF, **extra,
+        )
+
+    def test_course_a_moto_annoncee_aux_coursiers(self):
         with self.captureOnCommitCallbacks(execute=True):
-            RideRequest.objects.create(
-                client=self.client_user, pickup_address="Djélibougou", pickup_location=PICKUP,
-                dropoff_address="Zone Industrielle", dropoff_location=DROPOFF,
-            )
+            self.make_ride()
+        self.assertEqual(len(self.couriers.messages()), 1)
+        self.assertEqual(self.drivers.messages(), [])
+
+    def test_chauffeur_prive_annonce_aux_chauffeurs(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.make_ride(client_has_own_vehicle=True)
         self.assertEqual(len(self.drivers.messages()), 1)
         self.assertEqual(self.couriers.messages(), [])
 

@@ -86,8 +86,8 @@ class NotificationService:
         cls.send(
             ride_request.client,
             NotificationType.RIDE_ACCEPTED,
-            "Chauffeur trouvé !",
-            f"{ride_request.driver.user.get_full_name()} est en route.",
+            "Coursier trouvé !" if ride_request.courier_id else "Chauffeur trouvé !",
+            f"{ride_request.worker.user.get_full_name()} est en route.",
             {"ride_id": str(ride_request.id)},
         )
 

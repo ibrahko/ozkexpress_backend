@@ -22,8 +22,9 @@ LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMem
 
 
 def make_ride(client):
+    """Course « chauffeur privé » (le client a sa voiture) : pour les chauffeurs."""
     return RideRequest.objects.create(
-        client=client,
+        client=client, client_has_own_vehicle=True,
         pickup_address="Djélibougou", pickup_location=PICKUP,
         dropoff_address="Zone Industrielle", dropoff_location=DROPOFF,
     )

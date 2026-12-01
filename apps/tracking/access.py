@@ -8,6 +8,8 @@ Droits sur le suivi en temps réel d'une commande (livraison ou course).
 """
 import uuid
 
+from django.db.models import Q
+
 from apps.services.models import RequestStatus, RideRequest, RideStatus, ServiceRequest
 
 ACTIVE_DELIVERY = (RequestStatus.ACCEPTED, RequestStatus.PICKUP, RequestStatus.IN_PROGRESS)
@@ -32,6 +34,7 @@ def can_follow(user, request_id) -> bool:
         or ServiceRequest.objects.filter(pk=pk, courier__user=user).exists()
         or RideRequest.objects.filter(pk=pk, client=user).exists()
         or RideRequest.objects.filter(pk=pk, driver__user=user).exists()
+        or RideRequest.objects.filter(pk=pk, courier__user=user).exists()  # course à moto
     )
 
 
@@ -43,5 +46,7 @@ def assigned_active_request(user, request_id):
     delivery = ServiceRequest.objects.filter(pk=pk, courier__user=user, status__in=ACTIVE_DELIVERY).first()
     if delivery:
         return delivery, None
-    ride = RideRequest.objects.filter(pk=pk, driver__user=user, status__in=ACTIVE_RIDE).first()
+    ride = RideRequest.objects.filter(
+        Q(driver__user=user) | Q(courier__user=user), pk=pk, status__in=ACTIVE_RIDE,
+    ).first()
     return None, ride

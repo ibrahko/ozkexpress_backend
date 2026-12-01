@@ -187,8 +187,9 @@ class RideRequestSerializer(serializers.ModelSerializer):
     dropoff_location = PointField()
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     client_name = serializers.CharField(source="client.get_full_name", read_only=True)
+    # Infos du travailleur assigné (coursier pour une course à moto, sinon
+    # chauffeur) : champs « driver_* » attendus par l'app du client
     driver_name = serializers.SerializerMethodField()
-    # P2 : infos chauffeur attendues par l'app mobile
     driver_rating = serializers.SerializerMethodField()
     driver_phone = serializers.SerializerMethodField()
     driver_vehicle = serializers.SerializerMethodField()
@@ -197,7 +198,7 @@ class RideRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = RideRequest
         fields = [
-            "id", "client_name", "driver", "driver_name", "fleet_rental",
+            "id", "client_name", "driver", "courier", "driver_name", "fleet_rental",
             "driver_rating", "driver_phone", "driver_vehicle", "driver_location",
             "pickup_address", "pickup_location",
             "dropoff_address", "dropoff_location",
@@ -208,31 +209,29 @@ class RideRequestSerializer(serializers.ModelSerializer):
             "client_rating", "client_review", "created_at",
         ]
         read_only_fields = [
-            "id", "status", "driver", "estimated_price", "final_price", "distance_km", "tip_amount",
+            "id", "status", "driver", "courier", "estimated_price", "final_price", "distance_km", "tip_amount",
             "accepted_at", "started_at", "completed_at", "cancelled_at", "created_at",
         ]
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
-        return hide_client_details(self, obj, data, obj.driver, ("client_name",))
+        return hide_client_details(self, obj, data, obj.worker, ("client_name",))
 
     def get_driver_name(self, obj):
-        if obj.driver:
-            return obj.driver.user.get_full_name()
-        return None
+        return obj.worker.user.get_full_name() if obj.worker else None
 
     def get_driver_rating(self, obj):
-        if obj.driver and obj.driver.rating is not None:
-            return float(obj.driver.rating)
+        if obj.worker and obj.worker.rating is not None:
+            return float(obj.worker.rating)
         return None
 
     def get_driver_phone(self, obj):
-        return obj.driver.user.phone if obj.driver else None
+        return obj.worker.user.phone if obj.worker else None
 
     def get_driver_vehicle(self, obj):
-        if not obj.driver:
+        if not obj.worker:
             return None
-        d = obj.driver
+        d = obj.worker
         parts = [
             d.vehicle_brand or None,
             d.vehicle_model or None,
@@ -243,7 +242,7 @@ class RideRequestSerializer(serializers.ModelSerializer):
         return label or None
 
     def get_driver_location(self, obj):
-        loc = obj.driver.last_known_location if obj.driver else None
+        loc = obj.worker.last_known_location if obj.worker else None
         if loc:
             return {"lat": loc.y, "lng": loc.x}
         return None
