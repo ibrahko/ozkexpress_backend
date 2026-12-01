@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from rest_framework import generics
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
@@ -76,6 +78,7 @@ class NearbyWorkersView(generics.GenericAPIView):
     GET /api/v1/tracking/nearby/?lat=12.64&lng=-8.00&type=courier&radius=5
     Travailleurs disponibles autour d'un point, pour la carte du client.
     Réservé aux clients et au staff ; rayon plafonné (NEARBY_MAX_RADIUS_KM) ;
+    seulement les positions récentes (NEARBY_LOCATION_MAX_AGE_MINUTES) ;
     position arrondie à environ 100 m ; `id` = identifiant du coursier/chauffeur
     (celui qu'attend `preferred_courier` en attribution directe).
     """
@@ -85,6 +88,7 @@ class NearbyWorkersView(generics.GenericAPIView):
         from django.conf import settings
         from django.contrib.gis.geos import Point
         from django.contrib.gis.measure import D
+        from django.utils import timezone
         from apps.couriers.models import Courier
         from apps.drivers.models import Driver
 
@@ -99,8 +103,11 @@ class NearbyWorkersView(generics.GenericAPIView):
         is_driver = request.query_params.get("type", "courier") == "driver"
         model, label = (Driver, "Chauffeur") if is_driver else (Courier, "Coursier")
         point = Point(lng, lat, srid=4326)
+        recent = timezone.now() - timedelta(minutes=settings.NEARBY_LOCATION_MAX_AGE_MINUTES)
         qs = model.objects.filter(
-            is_available=True, last_known_location__distance_lte=(point, D(km=radius_km)),
+            is_available=True,
+            last_location_update__gte=recent,  # app fermée ou sans réseau : plus affiché
+            last_known_location__distance_lte=(point, D(km=radius_km)),
         ).select_related("user")
 
         workers = [{

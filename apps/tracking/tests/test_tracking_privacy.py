@@ -112,6 +112,17 @@ class TrackingSocketTests(TransactionTestCase):
             return answer
         self.assertEqual(run(scenario)["type"], "pong")
 
+    def test_coupure_reseau_garde_le_coursier_en_ligne(self):
+        user = self.other_courier.user
+        self.other_courier.go_online()
+
+        async def scenario():
+            ws = await open_socket(user)
+            await ws.disconnect()
+        run(scenario)
+        self.other_courier.refresh_from_db()
+        self.assertEqual(self.other_courier.status, WorkerStatus.ONLINE)
+
     def test_coupure_reseau_en_pleine_course_garde_le_coursier_occupe(self):
         user = self.courier.user
         self.courier.refresh_from_db()
@@ -161,6 +172,14 @@ class TrackingRestTests(TestCase):
         self.assertEqual(worker["id"], str(self.courier.id))
         self.assertEqual((worker["lat"], worker["lng"]), (12.654, -7.988))
         self.assertEqual(worker["name"], "Moussa T.")
+
+    def test_position_trop_ancienne_masquee(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.couriers.models import Courier
+        Courier.objects.filter(pk=self.courier.pk).update(
+            last_location_update=timezone.now() - timedelta(minutes=6))
+        self.assertEqual(self.nearby(self.client_user).data["count"], 0)
 
     def test_parametres_invalides_renvoient_400(self):
         self.api.force_authenticate(self.client_user)

@@ -39,9 +39,9 @@ class TrackingConsumer(AsyncWebsocketConsumer):
     async def disconnect(self, close_code):
         if hasattr(self, "user_group"):
             await self.channel_layer.group_discard(self.user_group, self.channel_name)
-        # Si c'était un travailleur, le marquer hors ligne
-        if self.user and not isinstance(self.user, AnonymousUser):
-            await self.set_worker_offline(self.user)
+        # Le statut ne change pas : une coupure réseau n'est pas un passage hors
+        # ligne (l'app se reconnecte seule). Un coursier qui n'envoie plus de
+        # position disparaît de la carte des clients (NEARBY_LOCATION_MAX_AGE_MINUTES).
         logger.info("WS tracking déconnecté: code=%s", close_code)
 
     async def receive(self, text_data):
@@ -150,17 +150,6 @@ class TrackingConsumer(AsyncWebsocketConsumer):
         profile = self._worker_profile(user)
         if profile is not None:
             profile.update_location(lat, lng)
-
-    @database_sync_to_async
-    def set_worker_offline(self, user):
-        """Fin de connexion : hors ligne, sauf en pleine course (simple coupure réseau)."""
-        from apps.workforce.models import WorkerStatus
-        profile = self._worker_profile(user)
-        if profile is None:
-            return
-        profile.refresh_from_db(fields=["status", "is_available"])  # le profil en cache date de la connexion
-        if profile.status != WorkerStatus.BUSY:
-            profile.go_offline()
 
     @staticmethod
     def _worker_profile(user):

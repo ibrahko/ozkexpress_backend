@@ -8,6 +8,18 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def readable_message(detail) -> str:
+    """
+    Premier message lisible d'une erreur DRF : « Code OTP invalide ou expiré. »
+    plutôt que la représentation Python du dictionnaire des champs.
+    """
+    if isinstance(detail, dict):
+        return next((readable_message(v) for v in detail.values()), "")
+    if isinstance(detail, (list, tuple)):
+        return readable_message(detail[0]) if detail else ""
+    return str(detail)
+
+
 def custom_exception_handler(exc, context):
     """
     Handler global d'exceptions DRF.
@@ -28,7 +40,7 @@ def custom_exception_handler(exc, context):
             "success": False,
             "error": {
                 "code": getattr(exc, "default_code", "error"),
-                "message": str(exc.detail) if hasattr(exc, "detail") else str(exc),
+                "message": readable_message(exc.detail) if hasattr(exc, "detail") else str(exc),
                 "status_code": response.status_code,
             }
         }
