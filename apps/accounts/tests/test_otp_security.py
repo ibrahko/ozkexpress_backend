@@ -11,6 +11,8 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.accounts.tests.throttling import production_rates
+
 from apps.accounts.models import OTPCode, User
 from apps.accounts.services import OTPService
 
@@ -85,6 +87,7 @@ class OtpCodeTests(TestCase):
         self.assertEqual(OTPService.find_valid(PHONE, otp.code), otp)
 
 
+@production_rates()
 @override_settings(CACHES=LOCMEM_CACHE, DEBUG=True, TWILIO_ACCOUNT_SID="", TWILIO_AUTH_TOKEN="")
 class OtpApiTests(TestCase):
     def setUp(self):

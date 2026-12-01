@@ -10,6 +10,8 @@ from django.core.cache import cache
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from apps.accounts.tests.throttling import production_rates
+
 from apps.accounts.models import User
 from apps.accounts.services import AuthService, OTPService
 from apps.workforce.models import WorkerStatus
@@ -89,6 +91,7 @@ class RegistrationRequiresOtpTests(TestCase):
         self.assertEqual(login(self.api, VICTIM, VICTIM).status_code, 400)
 
 
+@production_rates()
 @override_settings(CACHES=LOCMEM_CACHE)
 class PasswordLoginTests(TestCase):
     def setUp(self):
