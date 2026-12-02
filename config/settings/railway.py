@@ -3,6 +3,7 @@ Settings pour le déploiement Railway (test/staging).
 Railway gère SSL au niveau du load balancer, donc on désactive SECURE_SSL_REDIRECT.
 """
 import os
+import sys
 from urllib.parse import urlparse
 from .base import *
 
@@ -111,3 +112,18 @@ OTP_ALLOW_SMS_FAILURE = os.environ.get("OTP_ALLOW_SMS_FAILURE", "0") == "1"
 
 # Sécurité
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", SECRET_KEY)
+
+# Suivi des erreurs (Sentry) : actif seulement si SENTRY_DSN est défini.
+# Aucune donnée personnelle envoyée (réglage par défaut du SDK).
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
+if SENTRY_DSN and "test" not in sys.argv[1:2]:  # jamais pendant `manage.py test`
+    import sentry_sdk
+    from sentry_sdk.integrations.django import DjangoIntegration
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[DjangoIntegration()],
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
+        traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0")),
+        # Données personnelles : valeur par défaut du SDK 2.x (aucune envoyée)
+    )
