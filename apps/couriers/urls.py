@@ -68,7 +68,9 @@ class CourierViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["post"], permission_classes=[IsCourier])
     def go_offline(self, request):
-        request.user.courier_profile.go_offline()
+        profile = request.user.courier_profile
+        profile.ensure_free("passer hors ligne")  # le client attend sa livraison ou sa course
+        profile.go_offline()
         return Response({"detail": "Vous êtes maintenant hors ligne."})
 
     @action(detail=False, methods=["get"], permission_classes=[IsCourier])

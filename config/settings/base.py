@@ -300,6 +300,8 @@ NEARBY_MAX_RADIUS_KM = env.float("NEARBY_MAX_RADIUS_KM", default=10.0)
 # Au-delà, un coursier sans nouvelle position n'apparaît plus sur cette carte
 # (l'app envoie sa position au moins une fois par minute quand il est en ligne)
 NEARBY_LOCATION_MAX_AGE_MINUTES = env.int("NEARBY_LOCATION_MAX_AGE_MINUTES", default=5)
+# Une demande sans coursier ni chauffeur est annulée au-delà (client prévenu)
+PENDING_EXPIRY_MINUTES = env.int("PENDING_EXPIRY_MINUTES", default=15)
 
 # Stripe
 STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", default="")

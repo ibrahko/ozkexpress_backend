@@ -115,6 +115,9 @@ class TrackingConsumer(AsyncWebsocketConsumer):
             "message": "Abonné au tracking de cette course."
         }))
 
+    async def notification_message(self, event):
+        """Notifications (groupe user_<id>) : reçues par NotificationConsumer, ignorées ici."""
+
     async def requests_changed(self, event):
         """Liste des demandes disponibles modifiée : l'app la recharge."""
         await self.send(json.dumps({"type": "requests.changed"}))

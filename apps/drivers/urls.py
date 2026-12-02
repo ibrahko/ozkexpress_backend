@@ -68,7 +68,9 @@ class DriverViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["post"], permission_classes=[IsDriver])
     def go_offline(self, request):
-        request.user.driver_profile.go_offline()
+        profile = request.user.driver_profile
+        profile.ensure_free("passer hors ligne")  # le client attend sa livraison ou sa course
+        profile.go_offline()
         return Response({"detail": "Vous êtes maintenant hors ligne."})
 
     @action(detail=False, methods=["get"], permission_classes=[IsDriver])

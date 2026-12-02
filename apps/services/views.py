@@ -107,6 +107,15 @@ def ride_worker(user):
     return getattr(user, name, None) if name else None
 
 
+class ExpiresStaleRequests:
+    """Vérifie au passage les demandes en attente trop anciennes (au plus toutes les 30 s)."""
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        from .expiry import expire_stale_requests
+        expire_stale_requests()
+
+
 class CreateListRetrieveViewSet(
     mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet,
 ):
@@ -118,7 +127,7 @@ class CreateListRetrieveViewSet(
     """
 
 
-class ServiceRequestViewSet(CreateListRetrieveViewSet):
+class ServiceRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
     """
     Demandes de livraison de colis.
     - Client : crée, consulte, annule, note
@@ -244,6 +253,8 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         courier.ensure_can_work()  # pas de demandes clients pour un compte non validé
+        if courier.active_job() is not None:
+            return Response([])  # une seule mission à la fois
 
         qs = (
             ServiceRequest.objects.filter(status=RequestStatus.PENDING)
@@ -350,7 +361,7 @@ class ServiceRequestViewSet(CreateListRetrieveViewSet):
         return req
 
 
-class RideRequestViewSet(CreateListRetrieveViewSet):
+class RideRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
     """
     Demandes de course / transport de personnes.
     - Client : crée, consulte, annule, note
@@ -409,6 +420,8 @@ class RideRequestViewSet(CreateListRetrieveViewSet):
         """
         worker = self._worker_or_403(request)
         worker.ensure_can_work()  # pas de demandes clients pour un compte non validé
+        if worker.active_job() is not None:
+            return Response([])  # une seule mission à la fois
         is_courier = request.user.user_type == "courier"
         qs = RideRequest.objects.filter(
             MOTO_RIDES if is_courier else ~MOTO_RIDES, status=RideStatus.PENDING,

@@ -17,6 +17,7 @@ class RequestStatus(models.TextChoices):
 
 class CancellationReason(models.TextChoices):
     CLIENT_REQUEST = "client_request", "Annulation client"
+    EXPIRED = "expired", "Aucun coursier n'a accepté à temps"
     COURIER_UNAVAILABLE = "courier_unavailable", "Coursier indisponible"
     ADDRESS_ISSUE = "address_issue", "Problème d'adresse"
     PAYMENT_FAILED = "payment_failed", "Paiement échoué"
@@ -237,6 +238,7 @@ class ServiceRequest(AnnouncesToWorkers, BaseModel):
         """Atomique : si deux coursiers acceptent en même temps, un seul gagne."""
         from django.utils import timezone
         courier.ensure_can_work()  # compte en attente ou suspendu : refusé
+        courier.ensure_free()  # une seule mission à la fois
         if self.payment_method == PaymentMethod.MOMO_COURIER and not courier.has_verified_momo:
             raise MomoNumberRequired()
         _transition(
@@ -494,6 +496,7 @@ class RideRequest(AnnouncesToWorkers, BaseModel):
         if is_courier != self.for_courier:
             raise RideNotForWorker(self.for_courier)
         worker.ensure_can_work()  # compte en attente ou suspendu : refusé
+        worker.ensure_free()  # une seule mission à la fois
         _transition(
             self, RIDE_TRANSITIONS, RideStatus.ACCEPTED,
             accepted_at=timezone.now(), **{"courier" if is_courier else "driver": worker},

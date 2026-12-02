@@ -12,6 +12,23 @@ class WorkerSuspended(BusinessLogicError):
         super().__init__("Votre compte est suspendu. Contactez le support OzkExpress.")
 
 
+class WorkerHasActiveJob(BusinessLogicError):
+    """Une livraison ou une course est déjà en cours : une seule mission à la fois."""
+    status_code = 409
+    default_code = "active_job"
+
+    def __init__(self, action: str):
+        super().__init__(
+            f"Vous avez déjà une livraison ou une course en cours : terminez-la avant de {action}.",
+            code="active_job",
+        )
+
+
+# Statuts « en cours » des livraisons (accepted, pickup, in_progress) et des
+# courses (accepted, driver_arriving, in_progress)
+ACTIVE_JOB_STATUSES = ("accepted", "pickup", "driver_arriving", "in_progress")
+
+
 class WorkerPendingValidation(BusinessLogicError):
     status_code = 403
     default_code = "worker_pending"
@@ -180,6 +197,19 @@ class BaseWorker(BaseModel):
         limit = settings.COMMISSION_DEBT_LIMIT
         if self.commission_debt > limit:
             raise WorkerDebtTooHigh(self.commission_debt, limit)
+
+    def active_job(self):
+        """Livraison ou course en cours de ce travailleur, sinon None."""
+        for related in ("service_requests", "ride_requests"):  # coursier : les deux ; chauffeur : courses
+            manager = getattr(self, related, None)
+            job = manager.filter(status__in=ACTIVE_JOB_STATUSES).first() if manager is not None else None
+            if job is not None:
+                return job
+        return None
+
+    def ensure_free(self, action: str = "accepter une autre demande"):
+        if self.active_job() is not None:
+            raise WorkerHasActiveJob(action)
 
     def _set_presence(self, status, available):
         if self.status in BACKOFFICE_STATUSES:
