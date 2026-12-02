@@ -72,15 +72,36 @@ class WithdrawalRequestSerializer(serializers.ModelSerializer):
         fields = ["id", "amount", "provider", "phone_number", "status", "status_display", "created_at"]
         read_only_fields = ["id", "status", "created_at"]
 
+    # Retrait versé sur Orange Money ou Wave (le seul moyen d'envoyer l'argent)
+    WITHDRAWAL_PROVIDERS = ("orange_money", "wave")
+
+    def validate_provider(self, value):
+        if value not in self.WITHDRAWAL_PROVIDERS:
+            raise serializers.ValidationError("Choisissez Orange Money ou Wave.")
+        return value
+
+    def validate_phone_number(self, value):
+        from core.phone import normalize_phone
+        try:
+            return normalize_phone(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
+
     def validate_amount(self, value):
+        from django.db.models import Sum
         user = self.context["request"].user
         try:
             wallet = user.wallet
         except Exception:
             raise serializers.ValidationError("Portefeuille introuvable.")
-        if value > wallet.balance:
+        # Les retraits encore en attente sont déjà réservés sur le solde
+        pending = wallet.withdrawals.filter(
+            status=WithdrawalRequest.WithdrawalStatus.PENDING
+        ).aggregate(total=Sum("amount"))["total"] or 0
+        available = wallet.balance - pending
+        if value > available:
             raise serializers.ValidationError(
-                f"Solde insuffisant. Disponible: {wallet.balance}"
+                f"Solde disponible insuffisant : {max(available, 0):.0f} FCFA."
             )
         return value
 

@@ -4,12 +4,12 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from apps.workforce.serializers import MOMO_FIELDS, MomoFieldsMixin
+from apps.workforce.serializers import MOMO_FIELDS, MomoFieldsMixin, VehicleLockMixin
 from core.permissions import IsDriver
 from .models import Driver, DriverEarning
 
 
-class DriverSerializer(MomoFieldsMixin, serializers.ModelSerializer):
+class DriverSerializer(VehicleLockMixin, MomoFieldsMixin, serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
     phone = serializers.CharField(source="user.phone", read_only=True)
     avatar = serializers.ImageField(source="user.avatar", read_only=True)
@@ -19,7 +19,7 @@ class DriverSerializer(MomoFieldsMixin, serializers.ModelSerializer):
         fields = [
             "id", "user_name", "phone", "avatar",
             "status", "service_type", "vehicle_category",
-            "vehicle_plate", "vehicle_model", "vehicle_year", "vehicle_color",
+            "vehicle_brand", "vehicle_plate", "vehicle_model", "vehicle_year", "vehicle_color",
             "license_number", "passenger_capacity", "owns_vehicle",
             "rating", "total_trips", "is_available", "last_location_update",
             *MOMO_FIELDS,
