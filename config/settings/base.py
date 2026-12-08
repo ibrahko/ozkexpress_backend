@@ -274,18 +274,20 @@ TWILIO_WHATSAPP_CONTENT_SID = env("TWILIO_WHATSAPP_CONTENT_SID", default="")
 PHONE_DEFAULT_REGION = env("PHONE_DEFAULT_REGION", default="ML")
 PHONE_ALLOWED_REGIONS = env.list("PHONE_ALLOWED_REGIONS", default=["ML"])
 
-# Canal principal de l'OTP : "swiftsms" (SMPP SwiftSMSPro, sender ID local),
+# Canal principal de l'OTP : "swiftsms" (API HTTP SwiftSMSPro, sender ID local),
 # "whatsapp" ou "sms" (Twilio). Twilio, s'il est configuré, sert de secours.
 OTP_CHANNEL = env("OTP_CHANNEL", default="swiftsms")
 
-# SwiftSMSPro (SMPP) — identifiants du profil de connexion SMPP du compte.
-# L'IP du serveur qui envoie doit être autorisée par SwiftSMSPro.
-SWIFTSMS_SMPP_HOST = env("SWIFTSMS_SMPP_HOST", default="")
-SWIFTSMS_SMPP_PORT = env.int("SWIFTSMS_SMPP_PORT", default=8056)
-SWIFTSMS_SYSTEM_ID = env("SWIFTSMS_SYSTEM_ID", default="")
-SWIFTSMS_PASSWORD = env("SWIFTSMS_PASSWORD", default="")
-SWIFTSMS_SENDER_ID = env("SWIFTSMS_SENDER_ID", default="")
-SWIFTSMS_SMPP_TIMEOUT = env.int("SWIFTSMS_SMPP_TIMEOUT", default=10)
+# SwiftSMSPro (API HTTP) — page « API Keys » du portail sms.swiftsmspro.com.
+# Les trois identifiants sont sensibles à la casse. Vérifier le compte sans
+# envoyer de SMS : `python manage.py swiftsms_check`.
+SWIFTSMS_API_URL = env("SWIFTSMS_API_URL", default="https://sms.swiftsmspro.com")
+SWIFTSMS_API_USER = env("SWIFTSMS_API_USER", default="").strip()
+SWIFTSMS_API_KEY = env("SWIFTSMS_API_KEY", default="").strip()
+SWIFTSMS_USER_ID = env("SWIFTSMS_USER_ID", default="").strip()
+# Nom d'expéditeur approuvé, à l'identique (« OZK EXPRESS ») ; guillemets tolérés
+SWIFTSMS_SENDER_ID = env("SWIFTSMS_SENDER_ID", default="").strip().strip("\"'")
+SWIFTSMS_TIMEOUT = env.int("SWIFTSMS_TIMEOUT", default=10)
 
 # Moyens de paiement proposés aux clients. N'ajouter un moyen (orange_money,
 # wave, stripe) que lorsque son paiement est branché de bout en bout dans l'app.
@@ -338,8 +340,8 @@ LOGGING = {
     "loggers": {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "apps": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
-        # smpplib écrit en DEBUG le contenu brut des PDU (codes OTP, mot de passe SMPP)
-        "smpp": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        # urllib3 écrit en DEBUG les URL appelées, clé API comprise pour les GET SwiftSMSPro
+        "urllib3": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }
 

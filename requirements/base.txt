@@ -43,7 +43,6 @@ Pillow>=10.1.0
 # Notifications
 firebase-admin>=6.2.0
 twilio>=8.10.0
-smpplib>=2.2,<3  # SwiftSMSPro (SMPP)
 
 # API
 drf-spectacular>=0.26.5

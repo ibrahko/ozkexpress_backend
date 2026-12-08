@@ -102,17 +102,17 @@ class OTPService:
     @classmethod
     def _deliver(cls, phone: str, code: str) -> bool:
         """
-        Canal principal selon OTP_CHANNEL : "swiftsms" (SMPP SwiftSMSPro),
+        Canal principal selon OTP_CHANNEL : "swiftsms" (API HTTP SwiftSMSPro),
         "whatsapp" ou "sms" (Twilio). Twilio sert de secours s'il est configuré.
         "console" : aucun envoi (développement : le code s'affiche dans le
         terminal en DEBUG ; hors DEBUG la demande échoue).
         False si rien n'est parti.
         """
-        from core import smpp
+        from core import swiftsms
         if settings.OTP_CHANNEL == "console":
             return False
-        if settings.OTP_CHANNEL == "swiftsms" and smpp.is_configured():
-            if smpp.send_sms(phone, cls.otp_message(code)):
+        if settings.OTP_CHANNEL == "swiftsms" and swiftsms.is_configured():
+            if swiftsms.send_sms(phone, cls.otp_message(code)):
                 return True
             logger.warning("SwiftSMSPro OTP échoué pour %s, tentative Twilio en secours.", phone)
         if not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN):
