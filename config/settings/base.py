@@ -222,6 +222,7 @@ REST_FRAMEWORK = {
         "otp_request": "3/minute",
         "payment_initiate": "10/minute",
         "service_create": "20/minute",
+        "document_upload": "30/hour",
     },
     "PAGE_SIZE": 20,
     "EXCEPTION_HANDLER": "core.exceptions.custom_exception_handler",
@@ -296,6 +297,11 @@ PAYMENT_METHODS_ENABLED = env.list("PAYMENT_METHODS_ENABLED", default=["cash", "
 # Plafond des commissions dues par un travailleur (paiements reçus en direct, F CFA).
 # Au-delà, il ne peut plus se mettre en ligne ni accepter de course avant de régler.
 COMMISSION_DEBT_LIMIT = env.int("COMMISSION_DEBT_LIMIT", default=5000)
+
+# Documents des coursiers et chauffeurs : rappel N jours avant l'expiration
+# (permis, assurance, vignette, visite technique) et taille maximale d'une photo
+DOCUMENT_EXPIRY_REMINDER_DAYS = env.int("DOCUMENT_EXPIRY_REMINDER_DAYS", default=15)
+DOCUMENT_MAX_UPLOAD_MB = env.int("DOCUMENT_MAX_UPLOAD_MB", default=8)
 
 # Rayon maximum (km) de la carte « coursiers à proximité » côté client
 NEARBY_MAX_RADIUS_KM = env.float("NEARBY_MAX_RADIUS_KM", default=10.0)

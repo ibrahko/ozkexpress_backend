@@ -1,20 +1,34 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.utils import timezone
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 from unfold.decorators import action, display
 
-from .models import WorkerDocument
+from .documents import due_documents, notify_review, reminder_days
+from .models import EXPIRING_DOCUMENTS, WorkerDocument
+
+REVIEW_FIELDS = {"is_verified", "rejection_reason"}
+
+
+class ExpiryFilter(admin.SimpleListFilter):
+    title = "expiration"
+    parameter_name = "expiry"
+
+    def lookups(self, request, model_admin):
+        return [("due", f"À renouveler (expiré ou sous {reminder_days()} jours)")]
+
+    def queryset(self, request, queryset):
+        return due_documents(queryset) if self.value() == "due" else queryset
 
 
 @admin.register(WorkerDocument)
 class WorkerDocumentAdmin(ModelAdmin):
-    list_display = ["owner", "doc_type", "file_link", "verified_badge", "created_at", "verified_by"]
-    list_filter = ["is_verified", "doc_type", "content_type"]
+    list_display = ["owner", "doc_type", "file_link", "verified_badge", "expires_at", "created_at", "verified_by"]
+    list_filter = ["is_verified", ExpiryFilter, "doc_type", "content_type"]
     list_select_related = ["content_type", "verified_by"]
     readonly_fields = ["owner", "file_link", "verified_at", "verified_by", "created_at"]
     fields = [
-        "owner", "doc_type", "file", "file_link", "is_verified",
+        "owner", "doc_type", "file", "file_link", "expires_at", "is_verified",
         "rejection_reason", "verified_at", "verified_by", "created_at",
     ]
     actions = ["verify_documents", "reject_documents"]
@@ -47,21 +61,39 @@ class WorkerDocumentAdmin(ModelAdmin):
 
     @action(description="Marquer comme vérifiés")
     def verify_documents(self, request, queryset):
-        n = queryset.update(
-            is_verified=True, verified_at=timezone.now(), verified_by=request.user, rejection_reason="",
-        )
-        self.message_user(request, f"{n} document(s) vérifié(s).")
+        today, done = timezone.localdate(), 0
+        for doc in queryset.select_related("content_type"):
+            if doc.doc_type in EXPIRING_DOCUMENTS and not doc.expires_at:
+                self.message_user(request, f"{doc} : indiquez d'abord la date d'expiration lue sur le document.",
+                                  messages.ERROR)
+            elif doc.expires_at and doc.expires_at < today:
+                self.message_user(request, f"{doc} : document expiré, refusez-le plutôt.", messages.ERROR)
+            else:
+                doc.verify(request.user)
+                notify_review(doc)
+                done += 1
+        if done:
+            self.message_user(request, f"{done} document(s) vérifié(s).", messages.SUCCESS)
 
     @action(description="Refuser (à refaire par le travailleur)")
     def reject_documents(self, request, queryset):
-        n = queryset.update(
-            is_verified=False, verified_at=timezone.now(), verified_by=request.user,
-            rejection_reason="Document refusé : illisible, expiré ou non conforme.",
-        )
-        self.message_user(request, f"{n} document(s) refusé(s). Précisez le motif dans chaque fiche si besoin.")
+        docs = list(queryset.select_related("content_type"))
+        for doc in docs:
+            doc.reject("Document illisible, expiré ou non conforme.", request.user)
+            notify_review(doc)
+        self.message_user(request, f"{len(docs)} document(s) refusé(s). Précisez le motif dans chaque fiche si besoin.")
 
     def save_model(self, request, obj, form, change):
-        # Cocher « vérifié » à la main enregistre aussi qui l'a fait et quand
-        if "is_verified" in form.changed_data and obj.is_verified:
-            obj.verified_at, obj.verified_by = timezone.now(), request.user
+        stamp_review(obj, form, request.user)
         super().save_model(request, obj, form, change)
+        if REVIEW_FIELDS & set(form.changed_data):
+            notify_review(obj)
+
+
+def stamp_review(doc, form, admin_user):
+    """Cocher « vérifié » ou saisir un motif de refus enregistre qui l'a fait et quand."""
+    if not REVIEW_FIELDS & set(form.changed_data):
+        return
+    if doc.is_verified:
+        doc.rejection_reason = ""
+    doc.verified_at, doc.verified_by = timezone.now(), admin_user

@@ -108,12 +108,17 @@ def ride_worker(user):
 
 
 class ExpiresStaleRequests:
-    """Vérifie au passage les demandes en attente trop anciennes (au plus toutes les 30 s)."""
+    """
+    Tâches de fond faites au passage : demandes en attente trop anciennes (au plus
+    toutes les 30 s) et rappels d'expiration des documents (au plus toutes les heures).
+    """
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
+        from apps.workforce.documents import remind_document_expiry
         from .expiry import expire_stale_requests
         expire_stale_requests()
+        remind_document_expiry()
 
 
 class CreateListRetrieveViewSet(

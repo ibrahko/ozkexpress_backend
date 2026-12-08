@@ -16,6 +16,7 @@ from apps.disputes.models import Dispute, DisputeStatus
 from apps.drivers.models import Driver, DriverEarning
 from apps.payments.models import Wallet, WithdrawalRequest
 from apps.services.models import RequestStatus, RideRequest, RideStatus, ServiceRequest
+from apps.workforce.documents import due_documents
 from apps.workforce.models import WorkerDocument, WorkerStatus
 from .utils import STATUS_COLORS, fcfa
 
@@ -156,6 +157,11 @@ def _todo():
             "label": "Documents à vérifier", "icon": "badge", "level": "warning",
             "count": WorkerDocument.objects.filter(is_verified=False, rejection_reason="").count(),
             "url": reverse("admin:workforce_workerdocument_changelist") + "?is_verified__exact=0",
+        },
+        {
+            "label": "Documents à renouveler", "icon": "event_busy", "level": "danger",
+            "count": due_documents().count(),
+            "url": reverse("admin:workforce_workerdocument_changelist") + "?expiry=due",
         },
         {
             "label": "Commissions espèces dues", "icon": "savings", "level": "info",

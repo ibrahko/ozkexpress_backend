@@ -1,10 +1,12 @@
 """Base commune des ModelAdmin Coursier et Chauffeur (même modèle BaseWorker)."""
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.urls import reverse
 from django.utils.html import format_html
 from unfold.admin import GenericTabularInline, ModelAdmin
 from unfold.decorators import action, display
 
+from apps.workforce.admin import REVIEW_FIELDS, stamp_review
+from apps.workforce.documents import document_states, missing_labels, notify_review
 from apps.workforce.models import WorkerDocument, WorkerStatus
 from .utils import STATUS_COLORS, fcfa, run_bulk
 
@@ -12,7 +14,7 @@ from .utils import STATUS_COLORS, fcfa, run_bulk
 class WorkerDocumentInline(GenericTabularInline):
     model = WorkerDocument
     extra = 0
-    fields = ["doc_type", "file", "is_verified", "verified_at", "rejection_reason"]
+    fields = ["doc_type", "file", "expires_at", "is_verified", "verified_at", "rejection_reason"]
     readonly_fields = ["verified_at"]
 
 
@@ -84,13 +86,13 @@ class BaseWorkerAdmin(ModelAdmin):
 
     @display(description="Documents", label={"ok": "success", "todo": "warning", "none": "danger"})
     def documents_state(self, obj):
-        docs = list(obj.documents.all())
-        if not docs:
+        states = document_states(obj)
+        valid = sum(1 for s in states if s["valid"] is not None)
+        if any(s["blocking"] for s in states):
+            return "none", "Expiré"
+        if not any(s["latest"] for s in states):
             return "none", "Aucun"
-        pending = sum(1 for d in docs if not d.is_verified)
-        if pending:
-            return "todo", f"{pending} à vérifier"
-        return "ok", f"{len(docs)} vérifiés"
+        return ("ok" if valid == len(states) else "todo"), f"{valid}/{len(states)} vérifiés"
 
     @display(description="Mobile Money", label={"ok": "success", "todo": "warning", "none": "info"})
     def momo_state(self, obj):
@@ -118,6 +120,24 @@ class BaseWorkerAdmin(ModelAdmin):
     @action(description="Valider les comptes sélectionnés")
     def approve_workers(self, request, queryset):
         run_bulk(self, request, queryset, "approve", "compte(s) validé(s)")
+        # Validation possible sans tous les documents, mais jamais sans le dire
+        for worker in queryset.prefetch_related("documents"):
+            missing = missing_labels(worker)
+            if missing:
+                self.message_user(
+                    request, f"{worker} validé sans document vérifié pour : {', '.join(missing)}.",
+                    messages.WARNING)
+
+    def save_formset(self, request, form, formset, change):
+        if formset.model is not WorkerDocument:
+            return super().save_formset(request, form, formset, change)
+        reviewed = [f for f in formset.forms if f.has_changed() and REVIEW_FIELDS & set(f.changed_data)
+                    and not (formset.can_delete and formset._should_delete_form(f))]
+        for f in reviewed:
+            stamp_review(f.instance, f, request.user)
+        super().save_formset(request, form, formset, change)
+        for f in reviewed:
+            notify_review(f.instance)
 
     @action(description="Suspendre les comptes sélectionnés")
     def suspend_workers(self, request, queryset):

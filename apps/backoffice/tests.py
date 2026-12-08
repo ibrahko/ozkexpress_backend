@@ -3,6 +3,7 @@ Tests du back-office : chaque page d'admin s'affiche et les actions métier
 (validation/suspension, retraits, annulation) respectent les règles.
 `manage.py test apps.backoffice`
 """
+from datetime import date
 from decimal import Decimal
 
 from django.contrib import admin
@@ -36,7 +37,7 @@ def seed():
     make_delivery(client)  # une commande en attente
     WorkerDocument.objects.create(
         content_type=ContentType.objects.get_for_model(courier), object_id=courier.pk,
-        doc_type="driver_license", file="worker_documents/permis.pdf",
+        doc_type="driver_license", file="worker_documents/permis.pdf", expires_at=date(2030, 1, 1),
     )
     a = Zone.objects.create(name="Quartier Test A", commune="Commune I", center=Point(-7.977, 12.674, srid=4326))
     b = Zone.objects.create(name="Quartier Test B", commune="Commune II", center=Point(-7.972, 12.635, srid=4326))

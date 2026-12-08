@@ -16,6 +16,7 @@ class NotificationType(models.TextChoices):
     PAYMENT_FAILED = "payment_failed", "Paiement échoué"
     NEW_REQUEST_NEARBY = "new_request_nearby", "Nouvelle demande à proximité"
     DISPUTE_UPDATE = "dispute_update", "Mise à jour litige"
+    DOCUMENT_UPDATE = "document_update", "Document coursier ou chauffeur"
     SYSTEM = "system", "Notification système"
 
 

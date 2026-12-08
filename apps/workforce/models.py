@@ -40,6 +40,20 @@ class WorkerPendingValidation(BusinessLogicError):
         )
 
 
+class WorkerDocumentExpired(BusinessLogicError):
+    """Un document vérifié (assurance, vignette...) a expiré sans remplaçant vérifié."""
+    status_code = 403
+    default_code = "document_expired"
+
+    def __init__(self, expired):
+        names = ", ".join(f"{label.lower()} ({day:%d/%m/%Y})" for label, day in expired)
+        super().__init__(
+            f"Document expiré : {names}. Envoyez le nouveau depuis « Mes documents » : "
+            "vous pourrez reprendre dès qu'il sera vérifié par OzkExpress.",
+            code="document_expired",
+        )
+
+
 class WorkerDebtTooHigh(BusinessLogicError):
     status_code = 403
     default_code = "commission_debt"
@@ -85,6 +99,27 @@ class DocumentType(models.TextChoices):
     VIGNETTE = "vignette", "Vignette"
     TECHNICAL_VISIT = "technical_visit", "Visite technique"
     PHOTO = "photo", "Photo d'identité"
+
+
+# Pièces exigées de tout coursier ou chauffeur, quel que soit le véhicule (ordre d'affichage)
+REQUIRED_DOCUMENTS = (
+    DocumentType.NATIONAL_ID, DocumentType.PHOTO, DocumentType.DRIVER_LICENSE,
+    DocumentType.VEHICLE_REGISTRATION, DocumentType.INSURANCE, DocumentType.VIGNETTE,
+    DocumentType.TECHNICAL_VISIT,
+)
+# Pièces à date d'expiration : rappel avant l'échéance, puis plus de travail
+# tant qu'un nouveau document n'est pas vérifié
+EXPIRING_DOCUMENTS = (
+    DocumentType.DRIVER_LICENSE, DocumentType.INSURANCE, DocumentType.VIGNETTE,
+    DocumentType.TECHNICAL_VISIT,
+)
+
+
+def document_upload_path(instance, filename):
+    """Nom aléatoire : l'adresse du fichier (pièce d'identité...) ne se devine pas."""
+    import uuid
+    from pathlib import PurePath
+    return f"worker_documents/{uuid.uuid4().hex}{PurePath(filename).suffix.lower()}"
 
 
 class BaseWorker(BaseModel):
@@ -194,6 +229,10 @@ class BaseWorker(BaseModel):
             raise WorkerSuspended()
         if self.is_pending:
             raise WorkerPendingValidation()
+        from .documents import expired_documents
+        expired = expired_documents(self)
+        if expired:
+            raise WorkerDocumentExpired(expired)
         limit = settings.COMMISSION_DEBT_LIMIT
         if self.commission_debt > limit:
             raise WorkerDebtTooHigh(self.commission_debt, limit)
@@ -283,7 +322,11 @@ class WorkerDocument(BaseModel):
     content_object = GenericForeignKey("content_type", "object_id")
 
     doc_type = models.CharField(max_length=30, choices=DocumentType.choices)
-    file = models.FileField(upload_to="worker_documents/")
+    file = models.FileField(upload_to=document_upload_path)
+    expires_at = models.DateField(
+        "date d'expiration", null=True, blank=True,
+        help_text="Obligatoire pour le permis, l'assurance, la vignette et la visite technique.",
+    )
     is_verified = models.BooleanField(default=False)
     verified_at = models.DateTimeField(null=True, blank=True)
     verified_by = models.ForeignKey(
@@ -294,22 +337,37 @@ class WorkerDocument(BaseModel):
         related_name="verified_documents",
     )
     rejection_reason = models.TextField(blank=True)
+    # Dernier rappel d'expiration envoyé : "" (aucun), "soon" (avant l'échéance), "expired"
+    expiry_notice = models.CharField(max_length=10, blank=True, default="", editable=False)
 
     class Meta:
         verbose_name = "Document travailleur"
         verbose_name_plural = "Documents travailleurs"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["content_type", "object_id", "doc_type"])]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if self.is_verified and self.doc_type in EXPIRING_DOCUMENTS and not self.expires_at:
+            raise ValidationError(
+                {"expires_at": "Indiquez la date d'expiration lue sur le document avant de le vérifier."}
+            )
 
     def verify(self, admin_user):
         from django.utils import timezone
         self.is_verified = True
         self.verified_at = timezone.now()
         self.verified_by = admin_user
-        self.save(update_fields=["is_verified", "verified_at", "verified_by"])
+        self.rejection_reason = ""
+        self.save(update_fields=["is_verified", "verified_at", "verified_by", "rejection_reason"])
 
-    def reject(self, reason: str):
+    def reject(self, reason: str, admin_user=None):
+        from django.utils import timezone
         self.is_verified = False
         self.rejection_reason = reason
-        self.save(update_fields=["is_verified", "rejection_reason"])
+        self.verified_at = timezone.now()
+        self.verified_by = admin_user
+        self.save(update_fields=["is_verified", "rejection_reason", "verified_at", "verified_by"])
 
     def __str__(self):
         return f"{self.get_doc_type_display()} - {self.object_id}"
