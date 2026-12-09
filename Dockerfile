@@ -28,17 +28,18 @@ FROM base as production
 COPY requirements/ requirements/
 RUN pip install -r requirements/production.txt
 
+# Réglages de production par défaut : sans cette variable, Django démarrerait
+# en mode développement. La variable du service Railway reste prioritaire.
+ENV DJANGO_SETTINGS_MODULE=config.settings.railway
+
 COPY . .
-RUN python manage.py collectstatic --noinput
+# Fichiers statiques compressés et versionnés une fois pour toutes, à la construction
+# (ni clé secrète ni Redis à ce stade : DJANGO_BUILD_STEP saute ces contrôles)
+RUN DJANGO_BUILD_STEP=1 python manage.py collectstatic --noinput
 
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
-    CMD curl -f http://localhost:8000/health/ || exit 1
-
-CMD ["gunicorn", "config.asgi:application", \
-     "-k", "uvicorn.workers.UvicornWorker", \
-     "-w", "4", "-b", "0.0.0.0:8000", \
-     "--access-logfile", "-", "--error-logfile", "-"]
+# PostGIS, migrations, puis serveur ASGI (le contrôle de santé est réglé dans Railway)
+CMD ["bash", "start.sh"]

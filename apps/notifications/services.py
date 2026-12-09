@@ -1,5 +1,6 @@
 import logging
 from .models import Notification, NotificationType
+from .push import is_expo_token, message, send_push_on_commit
 
 logger = logging.getLogger(__name__)
 
@@ -15,8 +16,8 @@ class NotificationService:
             body=body,
             data=data or {},
         )
-        # Envoyer push Firebase si le token est disponible
-        if recipient.push_token:
+        # Push (app fermée) par Expo, une fois la transaction validée
+        if is_expo_token(recipient.push_token):
             cls._send_push(recipient.push_token, title, body, data or {})
             notif.sent_push = True
             notif.save(update_fields=["sent_push"])
@@ -27,17 +28,8 @@ class NotificationService:
 
     @classmethod
     def _send_push(cls, token: str, title: str, body: str, data: dict):
-        try:
-            import firebase_admin.messaging as messaging
-            message = messaging.Message(
-                notification=messaging.Notification(title=title, body=body),
-                data={k: str(v) for k, v in data.items()},
-                token=token,
-            )
-            messaging.send(message)
-            logger.info("Push envoyé: %s", title)
-        except Exception as e:
-            logger.error("Erreur push Firebase: %s", str(e))
+        payload = {k: v if isinstance(v, (str, int, float, bool)) or v is None else str(v) for k, v in data.items()}
+        send_push_on_commit([message(token, title, body, payload)])
 
     @classmethod
     def _send_ws(cls, recipient, notif: Notification):

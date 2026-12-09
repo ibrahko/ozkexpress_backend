@@ -11,6 +11,7 @@ from .views import (
     ChangePasswordView,
     CourierRegisterView,
     DriverRegisterView,
+    DeletionRequestView,
 )
 
 router = DefaultRouter()
@@ -35,6 +36,7 @@ urlpatterns = [
 
     # ── Profil ──────────────────────────────────────────────
     path("auth/me/", MeView.as_view(), name="me"),
+    path("auth/me/deletion-request/", DeletionRequestView.as_view(), name="deletion-request"),
 
     # ── Adresses ────────────────────────────────────────────
     path("", include(router.urls)),

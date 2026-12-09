@@ -1,34 +1,56 @@
 """
-Settings pour le déploiement Railway (test/staging).
-Railway gère SSL au niveau du load balancer, donc on désactive SECURE_SSL_REDIRECT.
+Réglages de production sur Railway.
+
+Toute la configuration vient des variables du service dans l'interface de
+Railway. Le serveur refuse de démarrer s'il manque une clé secrète ou Redis :
+mieux vaut un déploiement en échec qu'un serveur qui tourne à moitié.
+
+Pendant la construction de l'image (`DJANGO_BUILD_STEP=1`, seulement pour
+collectstatic), ni clé ni Redis ne sont disponibles : ces contrôles sont sautés.
 """
 import os
 import sys
 from urllib.parse import urlparse
-from .base import *
+
+from django.core.exceptions import ImproperlyConfigured
+
+from .base import *  # noqa: F401,F403
+from .base import REST_FRAMEWORK, LOGGING, DATABASES
 
 DEBUG = False
+BUILD_STEP = os.environ.get("DJANGO_BUILD_STEP") == "1"
+HEALTHCHECK_HOST = "healthcheck.railway.app"
 
-# Hôtes autorisés : domaine(s) Railway via env, séparés par des virgules.
-# Fallback sur les domaines Railway génériques (évite le "*" trop permissif).
+# ── Clé secrète : jamais la valeur par défaut de base.py ─────────────────
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if BUILD_STEP:
+    SECRET_KEY = SECRET_KEY or "construction-de-l-image-uniquement"
+elif len(SECRET_KEY) < 32 or SECRET_KEY == "change-me-in-production":
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY manquante ou trop courte (32 caractères minimum).")
+SIMPLE_JWT["SIGNING_KEY"] = SECRET_KEY  # noqa: F405 — base.py l'a lue avant ce fichier
+
+# ── Hôtes : ceux de la variable, plus le contrôle de santé de Railway ───
 ALLOWED_HOSTS = [
     h.strip()
-    for h in os.environ.get(
-        "DJANGO_ALLOWED_HOSTS", ".railway.app,.up.railway.app,localhost,127.0.0.1"
-    ).split(",")
+    for h in os.environ.get("DJANGO_ALLOWED_HOSTS", ".up.railway.app").split(",")
     if h.strip()
 ]
+if HEALTHCHECK_HOST not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(HEALTHCHECK_HOST)
 
-# CORS : autoriser l'app mobile (Expo)
-CORS_ALLOW_ALL_ORIGINS = True
-
-# SSL géré par Railway, pas par Django
-SECURE_SSL_REDIRECT = False
+# ── HTTPS : Railway termine le TLS et transmet X-Forwarded-Proto ─────────
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = True
+SECURE_REDIRECT_EXEMPT = [r"^health/$"]  # le contrôle de santé arrive en HTTP
+SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", str(30 * 24 * 3600)))
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 
-# Base de données via DATABASE_URL (Supabase / Railway Postgres)
+# CORS : l'app mobile n'en a pas besoin ; seules les origines listées dans
+# CORS_ALLOWED_ORIGINS (base.py) sont acceptées.
+CORS_ALLOW_ALL_ORIGINS = False
+
+# ── Base de données (service PostGIS du projet Railway) ─────────────────
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 if DATABASE_URL:
     parsed = urlparse(DATABASE_URL)
@@ -40,83 +62,64 @@ if DATABASE_URL:
         "HOST": parsed.hostname,
         "PORT": str(parsed.port or 5432),
         "CONN_MAX_AGE": 60,
-        "OPTIONS": {
-            "sslmode": "require",  # Supabase exige SSL
-        },
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {"sslmode": os.environ.get("DATABASE_SSLMODE", "require")},
     }
 
-# Redis — fallback mémoire si URL non disponible OU injoignable (suffisant pour tester)
-_REDIS_URL = os.environ.get("REDIS_URL", "")
-_redis_ok = False
-if _REDIS_URL and "localhost" not in _REDIS_URL:
+# ── Redis obligatoire : cache partagé, limites de débit, WebSockets ─────
+REDIS_URL = os.environ.get("REDIS_URL", "")
+if not BUILD_STEP:
+    if not REDIS_URL:
+        raise ImproperlyConfigured("REDIS_URL manquante : ajoute la référence ${{Redis.REDIS_URL}}.")
     try:
-        import redis as _redis_mod
-        _redis_mod.from_url(_REDIS_URL, socket_connect_timeout=2).ping()
-        _redis_ok = True
-    except Exception:
-        print(f"[settings.railway] Redis injoignable ({_REDIS_URL.split('@')[-1]}) — repli cache mémoire.")
+        import redis as _redis
 
-if _redis_ok:
-    CACHES = {
-        "default": {
-            "BACKEND": "django_redis.cache.RedisCache",
-            "LOCATION": _REDIS_URL,
-            "OPTIONS": {"CLIENT_CLASS": "django_redis.client.DefaultClient"},
-            "KEY_PREFIX": "motoexpress",
-            "TIMEOUT": 300,
-        }
-    }
-    CHANNEL_LAYERS = {
-        "default": {
-            "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {"hosts": [_REDIS_URL], "capacity": 1500, "expiry": 10},
-        }
-    }
-    CELERY_BROKER_URL = _REDIS_URL
-    CELERY_RESULT_BACKEND = _REDIS_URL
-else:
-    # Cache mémoire locale — pas de Redis requis pour tester
-    CACHES = {
-        "default": {
-            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-            "LOCATION": "motoexpress-test",
-        }
-    }
-    CHANNEL_LAYERS = {
-        "default": {
-            "BACKEND": "channels.layers.InMemoryChannelLayer",
-        }
-    }
+        _redis.from_url(REDIS_URL, socket_connect_timeout=3).ping()
+    except Exception as exc:
+        raise ImproperlyConfigured(f"Redis injoignable ({exc.__class__.__name__}).") from None
 
-# Throttling : pas de limite globale en test, mais on GARDE les taux des scopes —
-# les vues OTP/paiement/GPS référencent explicitement ces scopes et exigent un taux
-# (sinon ImproperlyConfigured "No default throttle rate set"). Le cache locmem suffit.
-REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
-REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
-    "anon": "1000/hour",
-    "user": "10000/hour",
-    "courier_location": "120/minute",
-    "otp_verify": "20/minute",
-    "otp_request_phone": "10/hour",
-    "login": "10/minute",
-    "login_phone": "20/hour",
-    "otp_request": "10/minute",
-    "payment_initiate": "30/minute",
-    "service_create": "60/minute",
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": REDIS_URL or "redis://localhost:6379/0",
+        "OPTIONS": {"CLIENT_CLASS": "django_redis.client.DefaultClient"},
+        "KEY_PREFIX": "motoexpress",
+        "TIMEOUT": 300,
+    }
+}
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": [REDIS_URL or "redis://localhost:6379/0"], "capacity": 1500, "expiry": 10},
+    }
 }
 
-# Mode test (trial Twilio : seuls les numéros vérifiés reçoivent les SMS).
-# Activé avec OTP_ALLOW_SMS_FAILURE=1, un envoi raté est accepté et le code est
-# écrit dans les logs Railway. Désactivé par défaut : jamais en production.
+# ── Limites de débit de production ──────────────────────────────────────
+# Les limites par adresse IP sont larges : au Mali, beaucoup d'abonnés mobiles
+# sortent par la même adresse publique de l'opérateur. Les limites strictes
+# sont celles par numéro (login_phone, otp_request_phone) et par compte.
+REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
+    **REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
+    "anon": "2000/hour",
+    "user": "5000/hour",
+    "courier_location": "120/minute",
+    "login": "30/minute",
+    "otp_request": "30/minute",
+    "otp_verify": "30/minute",
+}
+
+# ── Fichiers statiques compressés et versionnés (WhiteNoise) ────────────
+STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+
+# ── Journaux : pas de niveau DEBUG en production ────────────────────────
+LOGGING["loggers"]["apps"]["level"] = "INFO"
+
+# OTP : en production, un SMS non envoyé est une erreur (jamais de code dans les logs)
 OTP_ALLOW_SMS_FAILURE = os.environ.get("OTP_ALLOW_SMS_FAILURE", "0") == "1"
 
-# Sécurité
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", SECRET_KEY)
-
-# Suivi des erreurs (Sentry) : actif seulement si SENTRY_DSN est défini.
-# Aucune donnée personnelle envoyée (réglage par défaut du SDK).
+# ── Suivi des erreurs (Sentry) : actif seulement si SENTRY_DSN est défini ─
 SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
-if SENTRY_DSN and "test" not in sys.argv[1:2]:  # jamais pendant `manage.py test`
+if SENTRY_DSN and not BUILD_STEP and "test" not in sys.argv[1:2]:
     import sentry_sdk
     from sentry_sdk.integrations.django import DjangoIntegration
 

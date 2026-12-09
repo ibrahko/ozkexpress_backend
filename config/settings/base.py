@@ -316,6 +316,9 @@ SITE_LEGAL_ADDRESS = env("SITE_LEGAL_ADDRESS", default="Bamako, Mali")
 SITE_CONTACT_EMAIL = env("SITE_CONTACT_EMAIL", default="")
 SITE_CONTACT_PHONE = env("SITE_CONTACT_PHONE", default="")
 SITE_WHATSAPP_NUMBER = env("SITE_WHATSAPP_NUMBER", default="")
+# Notifications push par le service d'Expo ; jeton d'accès facultatif
+# (expo.dev > Access tokens) pour que seul notre serveur puisse envoyer
+EXPO_ACCESS_TOKEN = env("EXPO_ACCESS_TOKEN", default="")
 # Délai annoncé pour traiter une demande de suppression de compte
 ACCOUNT_DELETION_DAYS = env.int("ACCOUNT_DELETION_DAYS", default=30)
 

@@ -13,14 +13,12 @@ python manage.py setup_postgis
 echo ">>> Migrations..."
 python manage.py migrate --noinput
 
-echo ">>> Fichiers statiques..."
-# sans --clear : déjà collectés au build, on ne fait que compléter (démarrage plus rapide)
-python manage.py collectstatic --noinput
+# Fichiers statiques : déjà collectés à la construction de l'image (Dockerfile)
 
 echo ">>> Démarrage serveur ASGI..."
 exec gunicorn config.asgi:application \
   -k uvicorn.workers.UvicornWorker \
-  -w 2 \
+  -w ${WEB_CONCURRENCY:-2} \
   -b 0.0.0.0:${PORT:-8000} \
   --access-logfile - \
   --error-logfile - \

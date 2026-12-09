@@ -248,3 +248,29 @@ class CourierRegisterView(WorkerRegisterView):
 class DriverRegisterView(WorkerRegisterView):
     """POST /api/v1/auth/register/driver/"""
     serializer_class = DriverRegisterSerializer
+
+
+class DeletionRequestView(generics.GenericAPIView):
+    """
+    POST /api/v1/auth/me/deletion-request/ — demande de suppression de compte
+    depuis l'app (exigée par Google Play). Même traitement que la page web :
+    le back-office supprime le compte sous ACCOUNT_DELETION_DAYS jours.
+    GET : la demande en cours, s'il y en a une.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def _payload(self, deletion):
+        from django.conf import settings
+        return {"status": deletion.status if deletion else None, "days": settings.ACCOUNT_DELETION_DAYS,
+                "requested_at": deletion.created_at if deletion else None}
+
+    def get(self, request):
+        from .models import AccountDeletionRequest
+        pending = request.user.deletion_requests.filter(status=AccountDeletionRequest.Status.PENDING).first()
+        return Response(self._payload(pending))
+
+    def post(self, request):
+        from .deletion import request_deletion
+        reason = str(request.data.get("reason", "")).strip()[:1000]
+        deletion = request_deletion(request.user, "app", reason)
+        return Response(self._payload(deletion), status=status.HTTP_201_CREATED)

@@ -42,7 +42,6 @@ django-cloudinary-storage>=0.3.0
 Pillow>=10.1.0
 
 # Notifications
-firebase-admin>=6.2.0
 twilio>=8.10.0
 
 # API
