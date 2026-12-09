@@ -1,0 +1,32 @@
+{# Bloc d'installation&nbsp;: bouton Android (Google Play ou APK), QR code sur ordinateur, iPhone #}
+<div class="install">
+  <div class="install__main">
+    {% if app.android_ready %}
+      <a class="btn btn--navy btn--large" href="{{ app.android_url }}">
+        {% include "website/icons/brand-android.svg" %}
+        {% if app.play_url %}Installer depuis Google Play{% else %}Télécharger pour Android{% endif %}
+      </a>
+      {% if app.apk %}
+        <p class="install__meta">Fichier APK{% if app.version %}, version {{ app.version }}{% endif %}{% if app.size_mb %}, {{ app.size_mb }} Mo{% endif %}. Android 7 ou plus récent.</p>
+        <ol class="install__steps">
+          <li>Touchez «&nbsp;Télécharger pour Android&nbsp;» et attendez la fin du téléchargement.</li>
+          <li>Ouvrez le fichier. Si le téléphone le demande, autorisez l’installation depuis votre navigateur.</li>
+          <li>Ouvrez OzkExpress et saisissez votre numéro&nbsp;: vous recevez un code par SMS.</li>
+        </ol>
+      {% endif %}
+    {% else %}
+      <p class="install__soon">L’application arrive très bientôt sur Android. Revenez sur cette page dans quelques jours{% if site.whatsapp %}, ou <a href="{{ site.whatsapp }}" rel="noopener">écrivez-nous sur WhatsApp</a> pour être prévenu{% endif %}.</p>
+    {% endif %}
+    <p class="install__ios">
+      {% include "website/icons/brand-apple.svg" %}
+      {% if app.ios_url %}<a href="{{ app.ios_url }}" rel="noopener">Installer sur iPhone depuis l’App Store</a>
+      {% else %}Sur iPhone, l’application arrive bientôt sur l’App Store.{% endif %}
+    </p>
+  </div>
+  {% if qr_svg %}
+  <figure class="install__qr">
+    {{ qr_svg|safe }}
+    <figcaption>Sur ordinateur&nbsp;? Scannez ce code avec votre téléphone Android.</figcaption>
+  </figure>
+  {% endif %}
+</div>

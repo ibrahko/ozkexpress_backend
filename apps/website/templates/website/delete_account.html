@@ -1,0 +1,46 @@
+{% extends "website/base.html" %}
+{% block title %}Supprimer mon compte OzkExpress{% endblock %}
+{% block description %}Demandez la suppression de votre compte OzkExpress et de vos données personnelles.{% endblock %}
+{% block content %}
+<section class="section page-intro">
+  <div class="wrap narrow">
+    <h1>Supprimer mon compte</h1>
+
+    {% if step == "done" %}
+      <div class="notice notice--ok" role="status">
+        <p><strong>Votre demande est enregistrée.</strong></p>
+        <p>Votre compte et vos données personnelles seront supprimés sous {{ days }} jours au plus. Vous ne pourrez plus vous connecter avec ce numéro.</p>
+      </div>
+      <p><a class="link-strong" href="{% url 'website:home' %}">Retour à l’accueil</a></p>
+    {% else %}
+      <p>La suppression efface votre nom, votre numéro, votre photo, vos documents et vos notifications. L’historique de vos commandes et paiements est conservé sans votre nom, comme l’exige la comptabilité. Le détail est dans la <a href="{% url 'website:privacy' %}">politique de confidentialité</a>.</p>
+      <p>Une livraison ou une course en cours doit être terminée avant la suppression.</p>
+
+      {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
+
+      {% if step == "phone" %}
+      <form method="post" class="form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="step" value="phone">
+        <label for="phone">Numéro de téléphone du compte</label>
+        <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="76 12 34 56" value="{{ typed|default:'' }}" required>
+        <p class="form__hint">Nous envoyons un code par SMS à ce numéro pour vérifier qu’il s’agit bien de vous.</p>
+        <button class="btn btn--navy" type="submit">Recevoir le code</button>
+      </form>
+      {% elif step == "code" %}
+      <p class="notice" role="status">Si un compte OzkExpress existe pour le {{ phone }}, un code vient d’être envoyé par SMS.</p>
+      <form method="post" class="form" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="step" value="code">
+        <label for="code">Code reçu par SMS</label>
+        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+        <label for="reason">Pourquoi partez-vous&nbsp;? <span class="optional">(facultatif)</span></label>
+        <textarea id="reason" name="reason" rows="3" maxlength="1000"></textarea>
+        <button class="btn btn--danger" type="submit">Supprimer mon compte</button>
+      </form>
+      <p><a href="{% url 'website:delete-account' %}">Changer de numéro</a></p>
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

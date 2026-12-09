@@ -1,0 +1,64 @@
+{% load static %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}OzkExpress&nbsp;: livraison de colis, moto-taxi et chauffeur à Bamako{% endblock %}</title>
+  <meta name="description" content="{% block description %}Envoyez un colis, commandez un moto-taxi ou un chauffeur à Bamako. Prix affiché avant de commander, suivi en direct, paiement en espèces ou Mobile Money.{% endblock %}">
+  <meta name="theme-color" content="#FDBC16">
+  <link rel="canonical" href="{{ request.build_absolute_uri }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="OzkExpress">
+  <meta property="og:title" content="{% block og_title %}OzkExpress&nbsp;: de chez vous, jusqu’à chez eux{% endblock %}">
+  <meta property="og:description" content="Colis, moto-taxi et chauffeur à Bamako, dans une seule application.">
+  <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{% static 'website/img/og.png' %}">
+  <meta property="og:url" content="{{ request.build_absolute_uri }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" sizes="32x32" href="{% static 'website/img/favicon-32.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'website/img/apple-touch-icon.png' %}">
+  <link rel="preload" href="{% static 'website/fonts/exo-2-latin-800-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{% static 'website/fonts/atkinson-hyperlegible-latin-400-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'website/css/site.css' %}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <a class="wordmark" href="{% url 'website:home' %}" aria-label="OzkExpress, accueil">
+        <span class="wordmark__ozk">Ozk</span><span class="wordmark__express">Express</span>
+      </a>
+      <nav class="topnav" aria-label="Navigation principale">
+        <a href="{% url 'website:home' %}#services">Services</a>
+        <a href="{% url 'website:home' %}#comment-ca-marche">Comment ça marche</a>
+        <a href="{% url 'website:home' %}#coursiers">Devenir coursier</a>
+      </nav>
+      <a class="btn btn--navy btn--small" href="{% url 'website:download' %}">Télécharger</a>
+    </div>
+  </header>
+
+  <main id="contenu">{% block content %}{% endblock %}</main>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <div>
+        <p class="wordmark wordmark--footer"><span class="wordmark__ozk">Ozk</span><span class="wordmark__express">Express</span></p>
+        <p class="footer__tagline">Colis, moto-taxi et chauffeur à Bamako.</p>
+      </div>
+      {% if site.whatsapp or site.phone or site.email %}
+      <ul class="footer__contact" aria-label="Nous contacter">
+        {% if site.whatsapp %}<li><a href="{{ site.whatsapp }}" rel="noopener">{% include "website/icons/brand-whatsapp.svg" %}WhatsApp</a></li>{% endif %}
+        {% if site.phone %}<li><a href="tel:{{ site.phone }}">{% include "website/icons/phone.svg" %}{{ site.phone }}</a></li>{% endif %}
+        {% if site.email %}<li><a href="mailto:{{ site.email }}">{% include "website/icons/mail.svg" %}{{ site.email }}</a></li>{% endif %}
+      </ul>
+      {% endif %}
+      <ul class="footer__links">
+        <li><a href="{% url 'website:download' %}">Télécharger l’application</a></li>
+        <li><a href="{% url 'website:privacy' %}">Confidentialité</a></li>
+        <li><a href="{% url 'website:terms' %}">Conditions d’utilisation</a></li>
+        <li><a href="{% url 'website:delete-account' %}">Supprimer mon compte</a></li>
+      </ul>
+    </div>
+    <p class="wrap footer__legal">© {{ site.year }} {{ site.legal_name }}, {{ site.legal_address }}</p>
+  </footer>
+</body>
+</html>

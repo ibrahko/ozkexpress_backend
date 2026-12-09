@@ -36,6 +36,9 @@ urlpatterns = [
     path(API_V1, include("apps.analytics.urls")),
     path(API_V1, include("apps.workforce.urls")),
 
+    # Site public : accueil, téléchargement, pages légales (en dernier)
+    path("", include("apps.website.urls")),
+
     # OpenAPI / Swagger
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),

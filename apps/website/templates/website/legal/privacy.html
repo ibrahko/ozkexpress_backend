@@ -1,0 +1,70 @@
+{% extends "website/base.html" %}
+{% block title %}Politique de confidentialité d’OzkExpress{% endblock %}
+{% block description %}Les données que l’application OzkExpress utilise, pourquoi, combien de temps, et vos droits.{% endblock %}
+{% block content %}
+<article class="section legal">
+  <div class="wrap narrow">
+    <h1>Politique de confidentialité</h1>
+    <p class="legal__date">En vigueur depuis le 9 décembre 2026.</p>
+
+    <h2>Qui est responsable de vos données</h2>
+    <p>{{ site.legal_name }}, {{ site.legal_address }}, édite l’application OzkExpress et ce site. Pour toute question sur vos données{% if site.email %}, écrivez à <a href="mailto:{{ site.email }}">{{ site.email }}</a>{% endif %}{% if site.whatsapp %}{% if site.email %} ou{% else %},{% endif %} <a href="{{ site.whatsapp }}" rel="noopener">contactez-nous sur WhatsApp</a>{% endif %}.</p>
+
+    <h2>Les données que nous utilisons</h2>
+    <h3>Tous les utilisateurs</h3>
+    <ul>
+      <li>Votre numéro de téléphone, pour créer le compte et vous envoyer le code de connexion par SMS.</li>
+      <li>Votre prénom, votre nom et, si vous en ajoutez une, votre photo.</li>
+      <li>Vos commandes&nbsp;: lieux de départ et d’arrivée, description du colis, nom et numéro du destinataire, prix, mode de paiement, messages échangés avec le coursier et notes données.</li>
+      <li>Votre position, quand vous créez une commande (pour proposer le lieu de départ) ou ouvrez la carte des coursiers proches. Elle n’est pas suivie en dehors de ces moments.</li>
+      <li>Des données techniques&nbsp;: identifiant pour les notifications, journaux du serveur et rapports d’erreur.</li>
+    </ul>
+    <h3>Coursiers et chauffeurs, en plus</h3>
+    <ul>
+      <li>Le véhicule (marque, modèle, couleur, plaque) et le numéro de permis.</li>
+      <li>Les photos des documents&nbsp;: pièce d’identité, photo d’identité, permis, carte grise, assurance, vignette, visite technique, avec leurs dates d’expiration.</li>
+      <li>Le numéro Mobile Money, pour recevoir les paiements des clients.</li>
+      <li>La position, pendant qu’ils sont en ligne et pendant une livraison ou une course.</li>
+      <li>Les gains et commissions.</li>
+    </ul>
+
+    <h2>Pourquoi nous les utilisons</h2>
+    <ul>
+      <li>Faire fonctionner le service&nbsp;: calculer le prix, trouver un coursier proche, afficher son trajet, vous mettre en relation.</li>
+      <li>Vérifier les coursiers et chauffeurs avant qu’ils travaillent, et suivre la validité de leurs documents.</li>
+      <li>Sécuriser les comptes&nbsp;: code par SMS, prévention de la fraude.</li>
+      <li>Tenir la comptabilité et régler les litiges.</li>
+      <li>Corriger les erreurs de l’application.</li>
+    </ul>
+    <p>Nous ne vendons pas vos données et ne les utilisons pas pour de la publicité.</p>
+
+    <h2>Qui les voit</h2>
+    <ul>
+      <li>Le coursier ou le chauffeur qui accepte votre commande voit ce qu’il faut pour la réaliser&nbsp;: lieux, nom, numéro du destinataire. Les coordonnées du client ne sont visibles qu’une fois la commande acceptée.</li>
+      <li>Les clients voient sur la carte la position approximative des coursiers disponibles, et la position exacte du coursier qui les sert.</li>
+      <li>L’équipe OzkExpress, pour la vérification des comptes, le support et les litiges.</li>
+      <li>Nos prestataires techniques, uniquement pour le service qu’ils nous rendent&nbsp;: Railway (hébergement des serveurs), Cloudinary (stockage des photos et documents), SwiftSMSPro (envoi des codes SMS), Google (cartes et notifications), Sentry (rapports d’erreur), et le cas échéant Twilio (SMS de secours). Certains de ces serveurs sont situés hors du Mali.</li>
+    </ul>
+
+    <h2>Combien de temps nous les gardons</h2>
+    <ul>
+      <li>Tant que votre compte existe.</li>
+      <li>Après une demande de suppression&nbsp;: nom, numéro, photo, documents et notifications sont effacés sous {{ site.deletion_days }} jours.</li>
+      <li>L’historique des commandes, paiements et gains est conservé sans votre nom, pendant la durée imposée par la réglementation comptable.</li>
+      <li>Les codes SMS expirent après quelques minutes. Les documents remplacés par un plus récent peuvent être conservés comme justificatif de vérification.</li>
+    </ul>
+
+    <h2>Vos droits</h2>
+    <p>Vous pouvez consulter et corriger vos informations dans l’application, demander une copie de vos données, vous opposer à un traitement ou <a href="{% url 'website:delete-account' %}">demander la suppression de votre compte</a>. Ces droits sont prévus par la loi malienne n° 2013-015 du 21 mai 2013 portant protection des données à caractère personnel. Vous pouvez aussi adresser une réclamation à l’Autorité de Protection des Données à caractère Personnel (APDP).</p>
+
+    <h2>Sécurité</h2>
+    <p>Les échanges entre l’application et nos serveurs sont chiffrés. Les codes de connexion sont à usage unique et limités dans le temps. Les photos des documents sont stockées sous un nom aléatoire et ne sont visibles que par leur propriétaire et l’équipe OzkExpress.</p>
+
+    <h2>Âge minimum</h2>
+    <p>L’application est réservée aux personnes de 18 ans et plus.</p>
+
+    <h2>Modifications</h2>
+    <p>Si cette politique change, la nouvelle version est publiée sur cette page avec sa date. En cas de changement important, nous vous prévenons dans l’application.</p>
+  </div>
+</article>
+{% endblock %}

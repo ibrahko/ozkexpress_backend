@@ -71,6 +71,7 @@ LOCAL_APPS = [
     "apps.notifications",
     "apps.analytics",
     "apps.backoffice",
+    "apps.website",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -302,6 +303,21 @@ COMMISSION_DEBT_LIMIT = env.int("COMMISSION_DEBT_LIMIT", default=5000)
 # (permis, assurance, vignette, visite technique) et taille maximale d'une photo
 DOCUMENT_EXPIRY_REMINDER_DAYS = env.int("DOCUMENT_EXPIRY_REMINDER_DAYS", default=15)
 DOCUMENT_MAX_UPLOAD_MB = env.int("DOCUMENT_MAX_UPLOAD_MB", default=8)
+
+# Site public (accueil, téléchargement, pages légales, suppression de compte).
+# Tant que APP_PLAY_STORE_URL est vide, le bouton Android télécharge l'APK.
+APP_ANDROID_APK_URL = env("APP_ANDROID_APK_URL", default="")
+APP_ANDROID_VERSION = env("APP_ANDROID_VERSION", default="")
+APP_ANDROID_APK_SIZE_MB = env("APP_ANDROID_APK_SIZE_MB", default="")
+APP_PLAY_STORE_URL = env("APP_PLAY_STORE_URL", default="")
+APP_IOS_URL = env("APP_IOS_URL", default="")
+SITE_LEGAL_NAME = env("SITE_LEGAL_NAME", default="OZK Express")
+SITE_LEGAL_ADDRESS = env("SITE_LEGAL_ADDRESS", default="Bamako, Mali")
+SITE_CONTACT_EMAIL = env("SITE_CONTACT_EMAIL", default="")
+SITE_CONTACT_PHONE = env("SITE_CONTACT_PHONE", default="")
+SITE_WHATSAPP_NUMBER = env("SITE_WHATSAPP_NUMBER", default="")
+# Délai annoncé pour traiter une demande de suppression de compte
+ACCOUNT_DELETION_DAYS = env.int("ACCOUNT_DELETION_DAYS", default=30)
 
 # Rayon maximum (km) de la carte « coursiers à proximité » côté client
 NEARBY_MAX_RADIUS_KM = env.float("NEARBY_MAX_RADIUS_KM", default=10.0)

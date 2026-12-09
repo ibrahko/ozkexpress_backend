@@ -1,0 +1,155 @@
+{% extends "website/base.html" %}
+{% load static %}
+{% block body_class %}page-home{% endblock %}
+{% block content %}
+
+<section class="hero">
+  <div class="wrap hero__inner">
+    <div class="hero__text">
+      <h1>De chez vous, jusqu’à chez eux.</h1>
+      <p class="hero__lead">Envoyez un colis, commandez un moto-taxi ou un chauffeur à Bamako. Vous voyez le prix avant de commander et vous suivez le coursier en direct.</p>
+      <div class="hero__actions">
+        <a class="btn btn--navy btn--large" href="{{ app.android_url }}">{% include "website/icons/brand-android.svg" %}{% if app.android_ready %}Télécharger pour Android{% else %}Bientôt sur Android{% endif %}</a>
+        <a class="link-strong" href="#comment-ca-marche">Voir comment ça marche</a>
+      </div>
+      {% if app.visitor_on_ios and not app.ios_url %}<p class="hero__note">Sur iPhone, l’application arrive bientôt sur l’App Store.</p>{% endif %}
+    </div>
+    <img class="hero__art" src="{% static 'website/img/logo-art.webp' %}" width="720" height="610"
+         alt="Logo OzkExpress : un coursier à moto file sur une route qui traverse un grand O">
+  </div>
+  <div class="road" aria-hidden="true">
+    <span class="road__stop road__stop--a">A</span>
+    <span class="road__label road__label--a">Chez vous</span>
+    <span class="road__rider">{% include "website/icons/motorbike.svg" %}</span>
+    <span class="road__label road__label--b">À destination</span>
+    <span class="road__stop road__stop--b">B</span>
+  </div>
+</section>
+
+<section class="section" id="services" aria-labelledby="services-titre">
+  <div class="wrap">
+    <h2 id="services-titre">Une application, cinq services</h2>
+    <ul class="services">
+      <li class="service">
+        <span class="service__icon">{% include "website/icons/package.svg" %}</span>
+        <h3>Livraison de colis</h3>
+        <p>Un coursier récupère votre colis et le dépose à l’adresse indiquée, partout dans Bamako.</p>
+      </li>
+      <li class="service">
+        <span class="service__icon">{% include "website/icons/motorbike.svg" %}</span>
+        <h3>Moto-taxi</h3>
+        <p>Un coursier à moto passe vous prendre et vous dépose où vous voulez. Le prix est fixé avant le départ.</p>
+      </li>
+      <li class="service">
+        <span class="service__icon">{% include "website/icons/steering-wheel.svg" %}</span>
+        <h3>Chauffeur à la demande</h3>
+        <p>Vous avez une voiture mais pas le temps de conduire&nbsp;? Un chauffeur vérifié la conduit pour vous.</p>
+      </li>
+      <li class="service service--soon">
+        <span class="service__icon">{% include "website/icons/car.svg" %}</span>
+        <h3>Location de voiture <span class="soon">Bientôt</span></h3>
+        <p>Louez une voiture à la journée, avec ou sans chauffeur.</p>
+      </li>
+      <li class="service service--soon">
+        <span class="service__icon">{% include "website/icons/scooter.svg" %}</span>
+        <h3>Location de moto <span class="soon">Bientôt</span></h3>
+        <p>Une moto pour la journée, pour vos propres déplacements.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="section section--pale" id="comment-ca-marche" aria-labelledby="etapes-titre">
+  <div class="wrap">
+    <h2 id="etapes-titre">Comment ça marche</h2>
+    <ol class="steps">
+      <li class="step">
+        <span class="step__marker">A</span>
+        <h3>Indiquez le départ et l’arrivée</h3>
+        <p>Touchez «&nbsp;Ma position&nbsp;» ou choisissez les lieux sur la carte. Un quartier comme Niamana se trouve aussi par son nom.</p>
+      </li>
+      <li class="step">
+        <span class="step__marker">2</span>
+        <h3>Voyez le prix et confirmez</h3>
+        <p>Le prix s’affiche avant de commander&nbsp;: vous savez ce que vous paierez.</p>
+      </li>
+      <li class="step">
+        <span class="step__marker">3</span>
+        <h3>Un coursier proche accepte</h3>
+        <p>Vous voyez son nom, sa note et sa moto avant qu’il arrive.</p>
+      </li>
+      <li class="step">
+        <span class="step__marker step__marker--b">B</span>
+        <h3>Suivez-le jusqu’à l’arrivée</h3>
+        <p>Sa position s’affiche en direct sur la carte. Vous payez en espèces ou par Mobile Money.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" aria-label="Pourquoi OzkExpress">
+  <ul class="wrap facts">
+    <li>{% include "website/icons/cash.svg" %}<strong>Prix connu à l’avance</strong><span>Pas de discussion à l’arrivée.</span></li>
+    <li>{% include "website/icons/shield-check.svg" %}<strong>Coursiers vérifiés</strong><span>Pièce d’identité, permis, assurance et carte grise contrôlés.</span></li>
+    <li>{% include "website/icons/current-location.svg" %}<strong>Suivi en direct</strong><span>Vous savez où est votre colis.</span></li>
+    <li>{% include "website/icons/clock.svg" %}<strong>Espèces ou Mobile Money</strong><span>Vous payez le coursier comme vous préférez.</span></li>
+  </ul>
+</section>
+
+<section class="section" id="coursiers" aria-labelledby="coursiers-titre">
+  <div class="wrap join">
+    <div class="join__text">
+      <h2 id="coursiers-titre">Vous avez une moto&nbsp;? Travaillez avec OzkExpress.</h2>
+      <p>Recevez les demandes de livraison et de course près de vous dès que vous êtes en ligne. Vous choisissez vos heures.</p>
+      <p>Installez l’application et choisissez «&nbsp;Coursier&nbsp;» à l’inscription, ou «&nbsp;Chauffeur&nbsp;» si vous conduisez la voiture des clients. Envoyez ensuite vos documents en photo depuis l’application&nbsp;: OzkExpress les vérifie avant votre première course.</p>
+      <a class="btn btn--navy" href="{{ app.android_url }}">{% include "website/icons/brand-android.svg" %}{% if app.android_ready %}Télécharger l’application{% else %}Bientôt sur Android{% endif %}</a>
+    </div>
+    <div class="join__docs">
+      <h3>Les documents à préparer</h3>
+      <ul class="checklist">
+        <li>Carte d’identité</li>
+        <li>Photo d’identité</li>
+        <li>Permis de conduire</li>
+        <li>Carte grise</li>
+        <li>Assurance du véhicule</li>
+        <li>Vignette</li>
+        <li>Visite technique</li>
+      </ul>
+      <p class="join__hint">Gardez-les à jour&nbsp;: l’application vous prévient avant qu’un document expire.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section section--yellow" id="telecharger" aria-labelledby="telecharger-titre">
+  <div class="wrap">
+    <h2 id="telecharger-titre">Installez OzkExpress</h2>
+    {% include "website/partials/download_block.html" %}
+  </div>
+</section>
+
+<section class="section" id="questions" aria-labelledby="faq-titre">
+  <div class="wrap faq">
+    <h2 id="faq-titre">Questions fréquentes</h2>
+    <details>
+      <summary>Combien coûte une livraison&nbsp;?</summary>
+      <p>Le prix dépend de la distance entre le départ et l’arrivée. L’application l’affiche avant que vous confirmiez&nbsp;: vous savez exactement ce que vous paierez.</p>
+    </details>
+    <details>
+      <summary>Comment je paie&nbsp;?</summary>
+      <p>En espèces ou par Mobile Money, directement au coursier, à la fin de la livraison ou de la course.</p>
+    </details>
+    <details>
+      <summary>Où fonctionne OzkExpress&nbsp;?</summary>
+      <p>À Bamako pour commencer. D’autres villes suivront.</p>
+    </details>
+    <details>
+      <summary>Pourquoi un fichier APK et pas Google Play&nbsp;?</summary>
+      <p>L’application est en cours de publication sur Google Play. En attendant, vous pouvez l’installer directement depuis ce site&nbsp;: le fichier vient de nos serveurs. Android vous demandera d’autoriser l’installation, c’est normal pour une application qui ne vient pas du Play Store.</p>
+    </details>
+    <details>
+      <summary>Comment supprimer mon compte&nbsp;?</summary>
+      <p>Sur la page <a href="{% url 'website:delete-account' %}">Supprimer mon compte</a>&nbsp;: vous confirmez avec le code reçu par SMS, et votre compte est supprimé sous {{ site.deletion_days }} jours.</p>
+    </details>
+  </div>
+</section>
+{% endblock %}

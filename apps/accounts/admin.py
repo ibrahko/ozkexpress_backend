@@ -1,14 +1,14 @@
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import ReadOnlyPasswordHashField
 from django.contrib.auth.models import Group
 from unfold.admin import ModelAdmin
-from unfold.decorators import display
+from unfold.decorators import action, display
 from unfold.forms import AdminPasswordChangeForm
 
 from apps.backoffice.utils import STATUS_COLORS
-from .models import User
+from .models import AccountDeletionRequest, User
 
 # Les groupes Django sont ré-enregistrés avec le thème Unfold
 admin.site.unregister(Group)
@@ -91,3 +91,34 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     @display(description="Statut", label=STATUS_COLORS)
     def status_badge(self, obj):
         return obj.status, obj.get_status_display()
+
+
+@admin.register(AccountDeletionRequest)
+class AccountDeletionRequestAdmin(ModelAdmin):
+    """Demandes de suppression (site ou app) : « Supprimer les comptes » efface les données personnelles."""
+    list_display = ["phone", "source", "status_badge", "created_at", "processed_at", "processed_by"]
+    list_filter = ["status", "source"]
+    search_fields = ["phone", "user__first_name", "user__last_name"]
+    readonly_fields = ["user", "phone", "source", "reason", "created_at", "processed_at", "processed_by"]
+    fields = ["user", "phone", "source", "reason", "status", "note", "created_at", "processed_at", "processed_by"]
+    actions = ["delete_accounts"]
+
+    def has_add_permission(self, request):
+        return False
+
+    @display(description="Statut", label={"pending": "warning", "done": "success", "refused": "danger"})
+    def status_badge(self, obj):
+        return obj.status, obj.get_status_display()
+
+    @action(description="Supprimer les comptes (définitif)")
+    def delete_accounts(self, request, queryset):
+        from .deletion import delete_account
+        done = 0
+        for deletion in queryset.filter(status=AccountDeletionRequest.Status.PENDING).select_related("user"):
+            try:
+                delete_account(deletion.user, admin_user=request.user)
+                done += 1
+            except Exception as exc:  # commande en cours : message lisible, le reste du lot continue
+                self.message_user(request, f"{deletion.phone} : {getattr(exc, 'detail', exc)}", messages.ERROR)
+        if done:
+            self.message_user(request, f"{done} compte(s) supprimé(s).", messages.SUCCESS)

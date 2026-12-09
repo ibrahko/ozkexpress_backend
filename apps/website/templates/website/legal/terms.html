@@ -1,0 +1,61 @@
+{% extends "website/base.html" %}
+{% block title %}Conditions d’utilisation d’OzkExpress{% endblock %}
+{% block description %}Les règles d’utilisation de l’application OzkExpress pour les clients, coursiers et chauffeurs.{% endblock %}
+{% block content %}
+<article class="section legal">
+  <div class="wrap narrow">
+    <h1>Conditions d’utilisation</h1>
+    <p class="legal__date">En vigueur depuis le 9 décembre 2026.</p>
+
+    <h2>Le service</h2>
+    <p>OzkExpress, édité par {{ site.legal_name }} ({{ site.legal_address }}), est une application qui met en relation des clients avec des coursiers et des chauffeurs à Bamako&nbsp;: livraison de colis, moto-taxi et chauffeur à la demande. En créant un compte, vous acceptez ces conditions et la <a href="{% url 'website:privacy' %}">politique de confidentialité</a>.</p>
+
+    <h2>Votre compte</h2>
+    <ul>
+      <li>Le compte est personnel et lié à votre numéro de téléphone. Ne communiquez jamais le code reçu par SMS.</li>
+      <li>Les informations que vous donnez doivent être exactes.</li>
+      <li>L’application est réservée aux personnes de 18 ans et plus.</li>
+      <li>Vous pouvez <a href="{% url 'website:delete-account' %}">supprimer votre compte</a> à tout moment.</li>
+    </ul>
+
+    <h2>Commandes et prix</h2>
+    <ul>
+      <li>Le prix est affiché avant que vous confirmiez la commande.</li>
+      <li>Une commande que personne n’accepte dans le délai indiqué est annulée automatiquement, sans frais.</li>
+      <li>Vous pouvez annuler tant que le colis n’a pas été récupéré ou que la course n’a pas démarré.</li>
+      <li>Le paiement se fait en espèces ou par Mobile Money, directement au coursier ou au chauffeur.</li>
+    </ul>
+
+    <h2>Colis acceptés</h2>
+    <p>Il est interdit d’envoyer des objets illégaux, des armes, des produits dangereux ou inflammables, des animaux, de grosses sommes d’argent liquide ou des objets dont vous ne pouvez pas justifier la provenance. Le coursier peut refuser un colis qui lui paraît non conforme. Emballez correctement les objets fragiles et signalez-les à la commande.</p>
+
+    <h2>Coursiers et chauffeurs</h2>
+    <ul>
+      <li>Ils doivent fournir leurs documents (pièce d’identité, photo, permis, carte grise, assurance, vignette, visite technique) et les garder à jour. Un document expiré suspend la réception des demandes jusqu’à la vérification du nouveau.</li>
+      <li>Ils respectent le code de la route, portent un casque à moto et traitent les colis et les clients avec soin.</li>
+      <li>Une commission OzkExpress s’applique sur chaque livraison ou course&nbsp;; son montant est indiqué dans l’application.</li>
+    </ul>
+
+    <h2>Comportement</h2>
+    <p>Respect mutuel entre clients, coursiers et chauffeurs. Les insultes, menaces, fraudes ou fausses commandes entraînent la suspension du compte.</p>
+
+    <h2>Responsabilité</h2>
+    <p>OzkExpress fait de son mieux pour que le service fonctionne sans interruption et que les coursiers soient fiables. En cas de problème avec une commande (colis abîmé ou perdu, retard important, litige), contactez-nous&nbsp;: nous examinons chaque réclamation.</p>
+
+    <h2>Modifications</h2>
+    <p>Ces conditions peuvent évoluer. La version en vigueur est toujours publiée sur cette page avec sa date.</p>
+
+    <h2>Droit applicable</h2>
+    <p>Ces conditions sont régies par le droit malien.</p>
+
+    {% if site.email or site.whatsapp or site.phone %}
+    <h2>Contact</h2>
+    <p>
+      {% if site.whatsapp %}<a href="{{ site.whatsapp }}" rel="noopener">WhatsApp</a>{% endif %}
+      {% if site.phone %}{% if site.whatsapp %}, {% endif %}<a href="tel:{{ site.phone }}">{{ site.phone }}</a>{% endif %}
+      {% if site.email %}{% if site.whatsapp or site.phone %}, {% endif %}<a href="mailto:{{ site.email }}">{{ site.email }}</a>{% endif %}
+    </p>
+    {% endif %}
+  </div>
+</article>
+{% endblock %}

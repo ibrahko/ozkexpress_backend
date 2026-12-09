@@ -158,3 +158,40 @@ class UserAddress(models.Model):
 
     def __str__(self):
         return f"{self.user.get_full_name()} - {self.label}"
+
+
+class AccountDeletionRequest(models.Model):
+    """
+    Demande de suppression de compte (exigée par Google Play et l'App Store),
+    faite depuis le site après vérification du numéro par code SMS, ou depuis l'app.
+    Le back-office l'exécute (apps.accounts.deletion.delete_account).
+    """
+    class Status(models.TextChoices):
+        PENDING = "pending", "À traiter"
+        DONE = "done", "Compte supprimé"
+        REFUSED = "refused", "Refusée"
+
+    class Source(models.TextChoices):
+        WEB = "web", "Site web"
+        APP = "app", "Application"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="deletion_requests")
+    phone = models.CharField("numéro au moment de la demande", max_length=20)
+    source = models.CharField(max_length=10, choices=Source.choices)
+    reason = models.TextField("raison donnée", blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    note = models.TextField("note du back-office", blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+    processed_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name="processed_deletions",
+    )
+
+    class Meta:
+        verbose_name = "Demande de suppression de compte"
+        verbose_name_plural = "Demandes de suppression de compte"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Suppression {self.phone} ({self.get_status_display()})"
