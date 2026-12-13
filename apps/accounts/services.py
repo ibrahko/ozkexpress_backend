@@ -10,6 +10,10 @@ from .models import OTPCode, User
 logger = logging.getLogger(__name__)
 
 
+class OTPQuotaExceeded(Exception):
+    """Plafond global d'envois de codes atteint pour l'heure en cours."""
+
+
 class OTPService:
     OTP_EXPIRY_MINUTES = 10
     MAX_ATTEMPTS = 5  # mauvais codes tolérés avant d'invalider le code en cours
@@ -128,11 +132,15 @@ class OTPService:
     def request_otp(cls, phone: str) -> bool:
         """
         Génère et envoie un OTP. Retourne True si le code est parti.
+        Lève OTPQuotaExceeded si le plafond global de l'heure est atteint.
         Le code n'apparaît JAMAIS dans les logs, sauf :
           - en DEBUG (développement local) ;
           - en mode test explicite OTP_ALLOW_SMS_FAILURE=1, quand l'envoi échoue
             (trial Twilio) : à ne jamais activer en production.
         """
+        from core import sms_budget
+        if not sms_budget.allow_otp_sms():
+            raise OTPQuotaExceeded
         otp = cls.create_otp(phone)
         if settings.DEBUG:
             logger.info(">>> OTP [%s] code=%s (DEBUG uniquement) <<<", phone, otp.code)

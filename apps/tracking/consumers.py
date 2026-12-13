@@ -1,7 +1,10 @@
 import json
 import logging
+import time
+
 from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
+from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 
 logger = logging.getLogger(__name__)
@@ -76,6 +79,8 @@ class TrackingConsumer(AsyncWebsocketConsumer):
         if self.user.user_type not in ("courier", "driver"):
             await self.send(json.dumps({"type": "error", "message": "Réservé aux coursiers et chauffeurs."}))
             return
+        if self.too_soon():
+            return  # positions trop rapprochées : ignorées sans réponse
         try:
             lat, lng = float(data.get("lat")), float(data.get("lng"))
         except (TypeError, ValueError):
@@ -100,6 +105,14 @@ class TrackingConsumer(AsyncWebsocketConsumer):
                     "worker_name": self.user.get_full_name(),
                 }
             )
+
+    def too_soon(self) -> bool:
+        """Au plus une position toutes les WS_LOCATION_MIN_INTERVAL secondes par connexion."""
+        now = time.monotonic()
+        if now - getattr(self, "last_location_at", float("-inf")) < settings.WS_LOCATION_MIN_INTERVAL:
+            return True
+        self.last_location_at = now
+        return False
 
     async def handle_subscribe(self, data):
         """Abonnement au suivi d'une commande : client de la commande, travailleur assigné ou staff."""

@@ -54,6 +54,7 @@ class RailwaySettingsTests(TestCase):
         self.assertEqual(len(loaded["classes"]), 2)  # limites globales actives
         missing = set(settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]) - set(loaded["rates"])
         self.assertEqual(missing, set())  # document_upload compris
+        self.assertEqual(loaded["rates"]["otp_request_hour"], "100/hour")
         self.assertIn("CompressedManifest", loaded["storage"])
 
     def test_refuse_de_demarrer_sans_cle(self):

@@ -13,7 +13,7 @@ from django.views import View
 
 from apps.accounts.deletion import request_deletion
 from apps.accounts.models import OTPCode, User
-from apps.accounts.services import OTPService
+from apps.accounts.services import OTPQuotaExceeded, OTPService
 from core.phone import normalize_phone
 
 from .views import site_context
@@ -57,7 +57,12 @@ class DeleteAccountView(View):
         if _over_limit(request, phone):
             return self.render(request, "phone", typed=raw,
                                error="Trop de demandes de code. Réessayez dans une heure.")
-        if User.objects.filter(phone=phone, is_active=True).exists() and not OTPService.request_otp(phone):
+        try:
+            sent = not User.objects.filter(phone=phone, is_active=True).exists() or OTPService.request_otp(phone)
+        except OTPQuotaExceeded:
+            return self.render(request, "phone", typed=raw,
+                               error="Trop de demandes de code en ce moment. Réessayez dans quelques minutes.")
+        if not sent:
             return self.render(request, "phone", typed=raw,
                                error="Le code n'a pas pu être envoyé. Réessayez plus tard ou contactez-nous.")
         request.session[SESSION_KEY] = phone

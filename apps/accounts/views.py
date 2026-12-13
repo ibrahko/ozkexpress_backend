@@ -6,7 +6,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 
 from core.throttles import (
-    LoginPhoneThrottle, LoginThrottle, OtpRequestPhoneThrottle, OtpRequestThrottle, OtpVerifyThrottle,
+    LoginPhoneThrottle, LoginThrottle, OtpRequestHourlyThrottle, OtpRequestPhoneThrottle,
+    OtpRequestThrottle, OtpVerifyThrottle,
 )
 from .models import UserAddress
 from .serializers import (
@@ -20,7 +21,7 @@ from .serializers import (
     CourierRegisterSerializer,
     DriverRegisterSerializer,
 )
-from .services import OTPService, AuthService
+from .services import OTPQuotaExceeded, OTPService, AuthService
 
 
 class RequestOTPView(generics.GenericAPIView):
@@ -30,15 +31,22 @@ class RequestOTPView(generics.GenericAPIView):
     """
     serializer_class = PhoneSerializer
     permission_classes = [AllowAny]
-    # Par adresse IP, et par numéro (évite d'inonder une victime de SMS facturés)
-    throttle_classes = [OtpRequestThrottle, OtpRequestPhoneThrottle]
+    # Par adresse IP (minute et heure), et par numéro (évite d'inonder une
+    # victime de SMS facturés). Le plafond global est vérifié par OTPService.
+    throttle_classes = [OtpRequestThrottle, OtpRequestHourlyThrottle, OtpRequestPhoneThrottle]
 
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         phone = serializer.validated_data["phone"]
 
-        success = OTPService.request_otp(phone)
+        try:
+            success = OTPService.request_otp(phone)
+        except OTPQuotaExceeded:
+            return Response(
+                {"detail": "Trop de demandes de code en ce moment. Réessayez dans quelques minutes."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         if not success:
             return Response(

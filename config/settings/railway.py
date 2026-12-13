@@ -105,6 +105,7 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     "courier_location": "120/minute",
     "login": "30/minute",
     "otp_request": "30/minute",
+    "otp_request_hour": "100/hour",
     "otp_verify": "30/minute",
 }
 

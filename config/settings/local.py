@@ -30,6 +30,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         **REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
         "otp_request": "30/minute",
+        "otp_request_hour": "300/hour",
         "otp_request_phone": "100/hour",
         "otp_verify": "30/minute",
         "login_phone": "100/hour",

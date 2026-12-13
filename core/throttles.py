@@ -45,6 +45,11 @@ class OtpRequestThrottle(AnonRateThrottle):
     scope = "otp_request"
 
 
+class OtpRequestHourlyThrottle(AnonRateThrottle):
+    """Limite horaire par adresse IP, en plus de la limite à la minute."""
+    scope = "otp_request_hour"
+
+
 class PaymentInitiateThrottle(UserRateThrottle):
     """Limite les tentatives de paiement successives."""
     scope = "payment_initiate"

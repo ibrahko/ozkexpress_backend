@@ -69,6 +69,21 @@ class TrackingSocketTests(TransactionTestCase):
         self.assertEqual(answer["type"], "subscribed")
         self.assertEqual((update["type"], update["lat"]), ("location.update", 12.65))
 
+    def test_positions_trop_rapprochees_ignorees(self):
+        async def scenario():
+            follower, _ = await self.follow(self.client_user)
+            worker = await self.send_position(self.courier.user)
+            first = await follower.receive_json_from(timeout=2)
+            await worker.send_json_to({"type": "location.update", "lat": 12.70, "lng": -7.99,
+                                       "request_id": self.rid})
+            silent = await follower.receive_nothing(timeout=NOTHING)
+            await worker.disconnect(); await follower.disconnect()
+            return first, silent
+        first, silent = run(scenario)
+        self.assertEqual(first["lat"], 12.65)
+        self.assertTrue(silent)  # la 2e position, envoyée aussitôt, n'est ni diffusée...
+        self.assertEqual(LocationHistory.objects.filter(service_request=self.delivery).count(), 1)  # ...ni enregistrée
+
     def test_un_inconnu_ne_peut_pas_suivre_la_commande(self):
         async def scenario():
             spy, answer = await self.follow(self.stranger)

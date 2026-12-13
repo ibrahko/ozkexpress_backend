@@ -221,6 +221,7 @@ REST_FRAMEWORK = {
         "login": "5/minute",
         "login_phone": "10/hour",
         "otp_request": "3/minute",
+        "otp_request_hour": "20/hour",
         "payment_initiate": "10/minute",
         "service_create": "20/minute",
         "document_upload": "30/hour",
@@ -279,6 +280,10 @@ PHONE_ALLOWED_REGIONS = env.list("PHONE_ALLOWED_REGIONS", default=["ML"])
 # Canal principal de l'OTP : "swiftsms" (API HTTP SwiftSMSPro, sender ID local),
 # "whatsapp" ou "sms" (Twilio). Twilio, s'il est configuré, sert de secours.
 OTP_CHANNEL = env("OTP_CHANNEL", default="swiftsms")
+# Plafond d'envois de codes par heure pour tout le service (0 = sans plafond) :
+# un robot qui demande des codes pour des centaines de numéros ne peut pas
+# vider le crédit SMS.
+OTP_GLOBAL_HOURLY_LIMIT = env.int("OTP_GLOBAL_HOURLY_LIMIT", default=300)
 
 # SwiftSMSPro (API HTTP) — page « API Keys » du portail sms.swiftsmspro.com.
 # Les trois identifiants sont sensibles à la casse. Vérifier le compte sans
@@ -327,6 +332,9 @@ NEARBY_MAX_RADIUS_KM = env.float("NEARBY_MAX_RADIUS_KM", default=10.0)
 # Au-delà, un coursier sans nouvelle position n'apparaît plus sur cette carte
 # (l'app envoie sa position au moins une fois par minute quand il est en ligne)
 NEARBY_LOCATION_MAX_AGE_MINUTES = env.int("NEARBY_LOCATION_MAX_AGE_MINUTES", default=5)
+# Intervalle minimal (secondes) entre deux positions reçues par WebSocket d'un
+# même coursier : les positions plus rapprochées sont ignorées.
+WS_LOCATION_MIN_INTERVAL = env.float("WS_LOCATION_MIN_INTERVAL", default=2.0)
 # Une demande sans coursier ni chauffeur est annulée au-delà (client prévenu)
 PENDING_EXPIRY_MINUTES = env.int("PENDING_EXPIRY_MINUTES", default=15)
 
