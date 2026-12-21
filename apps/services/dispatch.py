@@ -11,6 +11,8 @@ import logging
 
 from django.db import transaction
 
+from core import review_access
+
 logger = logging.getLogger(__name__)
 
 DISPATCH_KINDS = ("courier", "driver")
@@ -78,6 +80,7 @@ def nearby_workers(request):
         )
     workers = workers.filter(status=WorkerStatus.ONLINE, is_available=True,
                              user__push_token__startswith="Expo")
+    workers = review_access.same_side(workers, request.client, field="user__phone")
     if getattr(request, "payment_method", None) == "momo_courier":
         workers = workers.filter(momo_verified_at__isnull=False).exclude(momo_phone="")
     return workers.select_related("user")

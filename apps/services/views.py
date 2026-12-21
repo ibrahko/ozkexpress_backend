@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q
+from core import review_access
 from core.permissions import IsClient, IsCourier, IsCourierOrDriver
 from core.throttles import ServiceCreateThrottle
 from .models import (
@@ -166,7 +167,7 @@ class ServiceRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
             open_requests = ServiceRequest.objects.filter(status=RequestStatus.PENDING).filter(
                 Q(assignment_type=AssignmentType.BROADCAST) | Q(preferred_courier=courier)
             )
-            return mine | open_requests
+            return mine | review_access.same_side(open_requests, user)
         return ServiceRequest.objects.select_related("courier__user").filter(client=user)
 
     def get_permissions(self):
@@ -268,6 +269,7 @@ class ServiceRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
         )
         if not courier.has_verified_momo:  # il ne pourrait pas les accepter
             qs = qs.exclude(payment_method=PaymentMethod.MOMO_COURIER)
+        qs = review_access.same_side(qs, request.user)  # comptes d'examen à part
 
         # Rayon de diffusion élargi avec l'ancienneté ; attribution directe toujours visible
         results = nearby_pending(qs, courier, direct_to_me=lambda r: r.preferred_courier_id == courier.id)
@@ -395,7 +397,8 @@ class RideRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
             if self.action == "list":
                 return mine  # « Mes courses » : uniquement les siennes
             kind = MOTO_RIDES if is_courier else ~MOTO_RIDES
-            return mine | RideRequest.objects.filter(kind, status=RideStatus.PENDING)
+            pending = RideRequest.objects.filter(kind, status=RideStatus.PENDING)
+            return mine | review_access.same_side(pending, user)
         return RideRequest.objects.select_related("driver__user", "courier__user").filter(client=user)
 
     def get_permissions(self):
@@ -431,6 +434,7 @@ class RideRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
         qs = RideRequest.objects.filter(
             MOTO_RIDES if is_courier else ~MOTO_RIDES, status=RideStatus.PENDING,
         ).select_related("client")
+        qs = review_access.same_side(qs, request.user)  # comptes d'examen à part
         rides = nearby_pending(qs, worker) if is_courier else list(qs)
         return Response(self.get_serializer(rides, many=True).data)
 

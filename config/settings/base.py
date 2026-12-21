@@ -284,6 +284,11 @@ OTP_CHANNEL = env("OTP_CHANNEL", default="swiftsms")
 # un robot qui demande des codes pour des centaines de numéros ne peut pas
 # vider le crédit SMS.
 OTP_GLOBAL_HOURLY_LIMIT = env.int("OTP_GLOBAL_HOURLY_LIMIT", default=300)
+# Comptes d'examen Google Play (core/review_access.py) : numéros, séparés par
+# des virgules, qui se connectent avec le code fixe OTP_REVIEW_CODE (6 chiffres)
+# sans SMS. Leurs demandes restent entre comptes d'examen. Vide = désactivé.
+OTP_REVIEW_PHONES = env.list("OTP_REVIEW_PHONES", default=[])
+OTP_REVIEW_CODE = env("OTP_REVIEW_CODE", default="")
 
 # SwiftSMSPro (API HTTP) — page « API Keys » du portail sms.swiftsmspro.com.
 # Les trois identifiants sont sensibles à la casse. Vérifier le compte sans

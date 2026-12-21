@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.db.models import F
 from django.utils import timezone
 from django.conf import settings
+from core import review_access
 from .models import OTPCode, User
 
 logger = logging.getLogger(__name__)
@@ -24,14 +25,14 @@ class OTPService:
         return str(100000 + secrets.randbelow(900000))
 
     @classmethod
-    def create_otp(cls, phone: str) -> OTPCode:
-        """Invalide les anciens OTPs et en crée un nouveau."""
+    def create_otp(cls, phone: str, code: str = "") -> OTPCode:
+        """Invalide les anciens OTPs et en crée un nouveau (code tiré au hasard par défaut)."""
         # Invalider les OTPs existants non utilisés
         OTPCode.objects.filter(phone=phone, is_used=False).update(is_used=True)
 
         otp = OTPCode.objects.create(
             phone=phone,
-            code=cls.generate_code(),
+            code=code or cls.generate_code(),
             expires_at=timezone.now() + timedelta(minutes=cls.OTP_EXPIRY_MINUTES),
         )
         return otp
@@ -43,11 +44,16 @@ class OTPService:
         Chaque mauvais code compte : au 5e, le code en cours est invalidé
         (il faut en redemander un), ce qui rend la devinette inutile.
         """
+        review = review_access.is_review_phone(phone)
+        if review and review_access.is_locked(phone):
+            return None  # code fixe : blocage d'une heure après 5 erreurs
         otp = OTPCode.objects.filter(phone=phone, is_used=False).order_by("-created_at").first()
         if otp is None or not otp.is_valid():
             return None
         if hmac.compare_digest(otp.code, str(code)):
             return otp
+        if review:
+            review_access.record_failure(phone)
         OTPCode.objects.filter(pk=otp.pk).update(attempts=F("attempts") + 1)
         OTPCode.objects.filter(pk=otp.pk, attempts__gte=cls.MAX_ATTEMPTS).update(is_used=True)
         return None
@@ -139,6 +145,11 @@ class OTPService:
             (trial Twilio) : à ne jamais activer en production.
         """
         from core import sms_budget
+        if review_access.is_review_phone(phone):
+            # Compte d'examen Google Play : code fixe, aucun SMS ni crédit consommé
+            cls.create_otp(phone, code=review_access.review_code())
+            logger.info("Connexion d'examen préparée pour %s (aucun SMS).", phone)
+            return True
         if not sms_budget.allow_otp_sms():
             raise OTPQuotaExceeded
         otp = cls.create_otp(phone)
