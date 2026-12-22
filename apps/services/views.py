@@ -3,12 +3,15 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q
 from core import review_access
 from core.permissions import IsClient, IsCourier, IsCourierOrDriver
 from core.throttles import ServiceCreateThrottle
+from .handover import PhotoUploadSerializer, check_delivery_code, save_photo
 from .models import (
     ServiceRequest, RideRequest, RequestStatus, RideStatus,
     CancellationReason, AssignmentType, Message, PaymentMethod, Zone,
@@ -175,6 +178,9 @@ class ServiceRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
     def get_throttles(self):
         if self.action == "create":
             return [ServiceCreateThrottle()]
+        if self.action == "photo":  # même limite que les documents (30 par heure)
+            self.throttle_scope = "document_upload"
+            return [*super().get_throttles(), ScopedRateThrottle()]
         return super().get_throttles()
 
     def get_queryset(self):
@@ -381,11 +387,28 @@ class ServiceRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
 
     @action(detail=True, methods=["post"], permission_classes=[IsCourier])
     def deliver(self, request, pk=None):
-        """POST /api/v1/services/{id}/deliver/ — livraison terminée (paiement confirmé si payé au coursier)."""
+        """
+        POST /api/v1/services/{id}/deliver/ { "code": "4821" } — livraison terminée :
+        code de remise du destinataire exigé, paiement confirmé si payé au coursier.
+        """
         req = self._get_assigned(request)
+        if req.status == RequestStatus.IN_PROGRESS:  # autre étape : refusée plus bas (409)
+            check_delivery_code(req, request.data.get("code"))
         req.ensure_payment_collected()
         req.mark_delivered()
         return Response({"detail": "Livraison effectuée avec succès."})
+
+    @action(detail=True, methods=["post"], url_path="photo",
+            parser_classes=[MultiPartParser, FormParser])
+    def photo(self, request, pk=None):
+        """POST /api/v1/services/{id}/photo/ — photo facultative du colis (voir handover.py)."""
+        req = self.get_object()
+        upload = PhotoUploadSerializer(data=request.data)
+        upload.is_valid(raise_exception=True)
+        save_photo(req, request.user, upload.validated_data["kind"], upload.validated_data["photo"])
+        data = self.get_serializer(req).data
+        return Response({"package_photo_url": data["package_photo_url"],
+                         "pickup_photo_url": data["pickup_photo_url"]})
 
     def _get_assigned(self, request):
         """Commande dont l'utilisateur est le coursier assigné (sinon 403)."""

@@ -1,6 +1,7 @@
 from django.conf import settings
 from rest_framework import serializers
 from django.contrib.gis.geos import Point
+from .handover import photo_url
 from .models import ServiceRequest, RideRequest, Message, Zone
 
 # Zone de service (Bamako et environs, avec marge). Surchargeable via settings.
@@ -63,6 +64,9 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
     courier_momo = serializers.SerializerMethodField()
     # Messages reçus pas encore lus (pastille sur le bouton « Message »)
     unread_messages = serializers.SerializerMethodField()
+    # Photos facultatives du colis (client à la commande, coursier au retrait)
+    package_photo_url = serializers.SerializerMethodField()
+    pickup_photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ServiceRequest
@@ -78,12 +82,14 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             "status", "status_display",
             "accepted_at", "picked_up_at", "delivered_at", "cancelled_at",
             "client_rating", "client_review", "created_at", "unread_messages",
+            "package_photo_url", "pickup_photo_url", "delivery_code",
         ]
         read_only_fields = [
             "id", "status", "courier",
             # P1 : le tarif et la distance sont calculés côté serveur
             "estimated_price", "final_price", "distance_km", "tip_amount", "payment_received_at",
             "accepted_at", "picked_up_at", "delivered_at", "cancelled_at", "created_at",
+            "delivery_code",
         ]
 
     PRIVATE_FIELDS = (
@@ -93,7 +99,18 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
+        # Code de remise : le client (qui le transmet au destinataire) et le staff,
+        # jamais le coursier — sinon il pourrait terminer la livraison sans remettre le colis
+        user = getattr(self.context.get("request"), "user", None)
+        if user is None or not (user.is_staff or obj.client_id == user.id):
+            data.pop("delivery_code", None)
         return hide_client_details(self, obj, data, obj.courier, self.PRIVATE_FIELDS)
+
+    def get_package_photo_url(self, obj):
+        return photo_url(self, obj.package_photo)
+
+    def get_pickup_photo_url(self, obj):
+        return photo_url(self, obj.pickup_photo)
 
     def get_courier_momo(self, obj):
         c = obj.courier

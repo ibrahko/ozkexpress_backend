@@ -67,7 +67,8 @@ class MomoCourierOrderTests(TestCase):
         return self.api
 
     def act(self, order, action):
-        return self.as_user(self.courier.user).post(f"/api/v1/services/{order.pk}/{action}/")
+        data = {"code": order.delivery_code} if action == "deliver" else {}
+        return self.as_user(self.courier.user).post(f"/api/v1/services/{order.pk}/{action}/", data, format="json")
 
     def test_coursier_sans_numero_verifie_ne_voit_ni_n_accepte(self):
         order = make_delivery(self.client_user, payment_method=PaymentMethod.MOMO_COURIER)

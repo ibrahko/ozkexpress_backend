@@ -162,6 +162,13 @@ class ServiceRequest(AnnouncesToWorkers, BaseModel):
     estimated_weight_kg = models.DecimalField(
         max_digits=5, decimal_places=2, null=True, blank=True
     )
+    # Photos facultatives : le colis vu par le client, puis au retrait par le coursier
+    package_photo = models.ImageField(upload_to="deliveries/package/", null=True, blank=True)
+    pickup_photo = models.ImageField(upload_to="deliveries/pickup/", null=True, blank=True)
+
+    # Code de remise : le destinataire le donne au coursier, qui le saisit pour
+    # terminer la livraison. Vide pour les livraisons créées avant (pas exigé).
+    delivery_code = models.CharField(max_length=4, blank=True, default="")
 
     # Tarification
     estimated_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -233,6 +240,12 @@ class ServiceRequest(AnnouncesToWorkers, BaseModel):
 
     def __str__(self):
         return f"Livraison #{str(self.id)[:8]} - {self.get_status_display()}"
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.delivery_code:
+            from .handover import new_delivery_code
+            self.delivery_code = new_delivery_code()
+        super().save(*args, **kwargs)
 
     def accept(self, courier):
         """Atomique : si deux coursiers acceptent en même temps, un seul gagne."""

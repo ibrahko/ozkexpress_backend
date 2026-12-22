@@ -84,6 +84,7 @@ class ServiceRequestAdmin(OrderAdminMixin, ModelAdmin):
         "payment_method", "status", "cancellation_reason", "cancellation_note",
         "accepted_at", "picked_up_at", "delivered_at", "cancelled_at",
         "client_rating", "client_review", "created_at", "updated_at",
+        "package_photo", "pickup_photo", "delivery_code",
     ]
     fieldsets = (
         ("Commande", {"fields": (
@@ -97,7 +98,10 @@ class ServiceRequestAdmin(OrderAdminMixin, ModelAdmin):
             "delivery_address", "delivery_map", "delivery_zone", "delivery_contact_name",
             "delivery_contact_phone", "delivery_instructions",
         )}),
-        ("Colis", {"fields": ("package_description", "package_size", "is_fragile", "estimated_weight_kg")}),
+        ("Colis", {"fields": (
+            "package_description", "package_size", "is_fragile", "estimated_weight_kg",
+            "package_photo", "pickup_photo", "delivery_code",
+        )}),
         ("Prix & paiement", {"fields": (
             "distance_km", "estimated_price", "final_price", "tip_amount", "payment_method",
         )}),

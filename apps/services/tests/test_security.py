@@ -110,7 +110,9 @@ class AssignedWorkerApiTests(TestCase):
 
     def post(self, user, action):
         self.api.force_authenticate(user)
-        return self.api.post(f"/api/v1/services/{self.request.pk}/{action}/")
+        self.request.refresh_from_db()
+        data = {"code": self.request.delivery_code} if action == "deliver" else {}
+        return self.api.post(f"/api/v1/services/{self.request.pk}/{action}/", data, format="json")
 
     def test_un_autre_coursier_ne_peut_pas_livrer_une_commande_en_attente(self):
         response = self.post(self.intruder.user, "deliver")
