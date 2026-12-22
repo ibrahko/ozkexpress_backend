@@ -33,6 +33,24 @@ class PointField(serializers.Field):
         return Point(lng, lat, srid=4326)
 
 
+ACTIVE_MISSION = ("accepted", "pickup", "in_progress", "driver_arriving")
+
+
+def client_phone_for(serializer, obj, worker):
+    """
+    Numéro du client : pour lui-même, le staff, et le travailleur assigné tant
+    que la mission dure (pour l'appeler) ; plus après, ni pour les autres.
+    """
+    user = getattr(serializer.context.get("request"), "user", None)
+    if user is None:
+        return None
+    if user.is_staff or obj.client_id == user.id:
+        return obj.client.phone
+    if worker is not None and worker.user_id == user.id and obj.status in ACTIVE_MISSION:
+        return obj.client.phone
+    return None
+
+
 def hide_client_details(serializer, obj, data, worker, fields):
     """
     Coordonnées du client masquées pour un coursier/chauffeur qui n'a pas
@@ -54,6 +72,7 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
     delivery_location = PointField()
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     client_name = serializers.CharField(source="client.get_full_name", read_only=True)
+    client_phone = serializers.SerializerMethodField()
     courier_name = serializers.SerializerMethodField()
     # P2 : infos coursier attendues par l'app mobile (suivi carte, appel, profil)
     courier_rating = serializers.SerializerMethodField()
@@ -71,7 +90,7 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = ServiceRequest
         fields = [
-            "id", "client_name", "courier", "courier_name",
+            "id", "client_name", "client_phone", "courier", "courier_name",
             "courier_rating", "courier_phone", "courier_vehicle", "courier_location",
             "pickup_address", "pickup_location", "pickup_contact_name", "pickup_contact_phone", "pickup_instructions",
             "delivery_address", "delivery_location", "delivery_contact_name", "delivery_contact_phone", "delivery_instructions",
@@ -105,6 +124,9 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
         if user is None or not (user.is_staff or obj.client_id == user.id):
             data.pop("delivery_code", None)
         return hide_client_details(self, obj, data, obj.courier, self.PRIVATE_FIELDS)
+
+    def get_client_phone(self, obj):
+        return client_phone_for(self, obj, obj.courier)
 
     def get_package_photo_url(self, obj):
         return photo_url(self, obj.package_photo)
@@ -212,6 +234,7 @@ class RideRequestSerializer(serializers.ModelSerializer):
     dropoff_location = PointField()
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     client_name = serializers.CharField(source="client.get_full_name", read_only=True)
+    client_phone = serializers.SerializerMethodField()
     # Infos du travailleur assigné (coursier pour une course à moto, sinon
     # chauffeur) : champs « driver_* » attendus par l'app du client
     driver_name = serializers.SerializerMethodField()
@@ -223,7 +246,7 @@ class RideRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = RideRequest
         fields = [
-            "id", "client_name", "driver", "courier", "driver_name", "fleet_rental",
+            "id", "client_name", "client_phone", "driver", "courier", "driver_name", "fleet_rental",
             "driver_rating", "driver_phone", "driver_vehicle", "driver_location",
             "pickup_address", "pickup_location",
             "dropoff_address", "dropoff_location",
@@ -242,6 +265,9 @@ class RideRequestSerializer(serializers.ModelSerializer):
     def to_representation(self, obj):
         data = super().to_representation(obj)
         return hide_client_details(self, obj, data, obj.worker, ("client_name",))
+
+    def get_client_phone(self, obj):
+        return client_phone_for(self, obj, obj.worker)
 
     def get_driver_name(self, obj):
         return obj.worker.user.get_full_name() if obj.worker else None
