@@ -155,8 +155,6 @@ class TrackingConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def assigned_request(self, request_id):
         from .access import assigned_active_request
-        if not request_id:
-            return None, None
         return assigned_active_request(self.user, request_id)
 
     @database_sync_to_async

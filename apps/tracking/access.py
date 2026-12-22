@@ -38,15 +38,22 @@ def can_follow(user, request_id) -> bool:
     )
 
 
-def assigned_active_request(user, request_id):
-    """(livraison, course) en cours dont `user` est le travailleur assigné ; (None, None) sinon."""
-    pk = parse_id(request_id)
-    if pk is None:
-        return None, None
-    delivery = ServiceRequest.objects.filter(pk=pk, courier__user=user, status__in=ACTIVE_DELIVERY).first()
+def assigned_active_request(user, request_id=None):
+    """
+    (livraison, course) en cours dont `user` est le travailleur assigné ;
+    (None, None) sinon. Sans `request_id` (ancienne version de l'app) : sa
+    mission en cours, s'il en a une (une seule à la fois).
+    """
+    pk = None
+    if request_id:
+        pk = parse_id(request_id)
+        if pk is None:
+            return None, None
+    mine = {"pk": pk} if pk else {}
+    delivery = ServiceRequest.objects.filter(courier__user=user, status__in=ACTIVE_DELIVERY, **mine).first()
     if delivery:
         return delivery, None
     ride = RideRequest.objects.filter(
-        Q(driver__user=user) | Q(courier__user=user), pk=pk, status__in=ACTIVE_RIDE,
+        Q(driver__user=user) | Q(courier__user=user), status__in=ACTIVE_RIDE, **mine,
     ).first()
     return None, ride

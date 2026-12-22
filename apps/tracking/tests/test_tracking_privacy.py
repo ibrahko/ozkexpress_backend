@@ -69,6 +69,29 @@ class TrackingSocketTests(TransactionTestCase):
         self.assertEqual(answer["type"], "subscribed")
         self.assertEqual((update["type"], update["lat"]), ("location.update", 12.65))
 
+    def test_position_sans_identifiant_rattachee_a_la_mission_en_cours(self):
+        async def scenario():
+            follower, _ = await self.follow(self.client_user)
+            worker = await open_socket(self.courier.user)
+            await worker.send_json_to({"type": "location.update", "lat": 12.66, "lng": -7.98})  # ancienne app
+            update = await follower.receive_json_from(timeout=2)
+            await worker.disconnect(); await follower.disconnect()
+            return update
+        self.assertEqual(run(scenario)["lat"], 12.66)
+        self.assertEqual(LocationHistory.objects.filter(service_request=self.delivery).count(), 1)
+
+    def test_sans_mission_en_cours_la_position_n_est_pas_diffusee(self):
+        async def scenario():
+            worker = await open_socket(self.other_courier.user)
+            await worker.send_json_to({"type": "location.update", "lat": 12.66, "lng": -7.98})
+            silent = await worker.receive_nothing(timeout=NOTHING)
+            await worker.disconnect()
+            return silent
+        self.assertTrue(run(scenario))
+        point = LocationHistory.objects.get(worker_user=self.other_courier.user)
+        self.assertIsNone(point.service_request_id)
+        self.assertIsNone(point.ride_request_id)
+
     def test_positions_trop_rapprochees_ignorees(self):
         async def scenario():
             follower, _ = await self.follow(self.client_user)

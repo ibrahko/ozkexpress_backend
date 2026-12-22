@@ -119,3 +119,27 @@ class NearbyWorkersView(generics.GenericAPIView):
             "rating": float(w.rating),
         } for w in qs if w.last_known_location]
         return Response({"workers": workers, "count": len(workers)})
+
+
+TRAIL_MAX_POINTS = 500
+
+
+class TrailView(generics.GenericAPIView):
+    """
+    GET /api/v1/tracking/trail/?request_id=<uuid>
+    Trajet du travailleur pour une commande (positions envoyées avec son id
+    pendant la mission), du plus ancien au plus récent. Mêmes droits que le
+    suivi en direct : le client, le travailleur assigné ou le staff.
+    """
+    def get(self, request):
+        from django.db.models import Q
+        from .access import can_follow, parse_id
+        pk = parse_id(request.query_params.get("request_id"))
+        if pk is None or not can_follow(request.user, pk):
+            return Response({"detail": "Suivi non autorisé pour cette commande."}, status=403)
+        recent = (
+            LocationHistory.objects.filter(Q(service_request_id=pk) | Q(ride_request_id=pk))
+            .order_by("-created_at").values_list("location", flat=True)[:TRAIL_MAX_POINTS]
+        )
+        points = [{"lat": p.y, "lng": p.x} for p in reversed(list(recent))]
+        return Response({"points": points})
