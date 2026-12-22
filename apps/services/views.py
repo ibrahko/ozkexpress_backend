@@ -102,6 +102,32 @@ def update_worker_rating(worker):
 MOTO_RIDES = Q(client_has_own_vehicle=False, fleet_rental__isnull=True)
 
 
+def notify_new_message(req, msg):
+    """Push à l'autre participant (client ou coursier) : ouvre directement le fil."""
+    from apps.notifications.push import message, send_push_on_commit
+    sender = msg.sender
+    if sender.pk == req.client_id:
+        recipient, title = (req.courier.user if req.courier else None), "Nouveau message du client"
+    else:
+        recipient, title = req.client, "Nouveau message de votre coursier"
+    if recipient is None or not recipient.push_token:
+        return
+    preview = msg.body if len(msg.body) <= 120 else msg.body[:117] + "…"
+    name = sender.first_name or ("Client" if sender.pk == req.client_id else "Coursier")
+    data = {"screen": "Chat", "request_id": str(req.pk), "title": name}
+    send_push_on_commit([message(recipient.push_token, title, preview, data)])
+
+
+def open_to(worker):
+    """Courses diffusées, ou adressées directement à `worker` (coursier ou chauffeur)."""
+    from django.db.models import Q
+    broadcast = Q(preferred_courier__isnull=True, preferred_driver__isnull=True)
+    if worker is None:
+        return broadcast
+    field = "preferred_courier" if worker.__class__.__name__ == "Courier" else "preferred_driver"
+    return broadcast | Q(**{field: worker})
+
+
 def ride_worker(user):
     """Profil qui prend des courses : coursier (moto) ou chauffeur ; None sinon."""
     name = {"courier": "courier_profile", "driver": "driver_profile"}.get(user.user_type)
@@ -298,6 +324,7 @@ class ServiceRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
             if not body:
                 return Response({"detail": "Message vide."}, status=status.HTTP_400_BAD_REQUEST)
             msg = Message.objects.create(service_request=req, sender=user, body=body[:2000])
+            notify_new_message(req, msg)
             return Response(MessageSerializer(msg).data, status=status.HTTP_201_CREATED)
 
         from django.utils import timezone
@@ -398,6 +425,7 @@ class RideRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
                 return mine  # « Mes courses » : uniquement les siennes
             kind = MOTO_RIDES if is_courier else ~MOTO_RIDES
             pending = RideRequest.objects.filter(kind, status=RideStatus.PENDING)
+            pending = pending.filter(open_to(ride_worker(user)))
             return mine | review_access.same_side(pending, user)
         return RideRequest.objects.select_related("driver__user", "courier__user").filter(client=user)
 
@@ -432,10 +460,13 @@ class RideRequestViewSet(ExpiresStaleRequests, CreateListRetrieveViewSet):
             return Response([])  # une seule mission à la fois
         is_courier = request.user.user_type == "courier"
         qs = RideRequest.objects.filter(
-            MOTO_RIDES if is_courier else ~MOTO_RIDES, status=RideStatus.PENDING,
+            MOTO_RIDES if is_courier else ~MOTO_RIDES, open_to(worker), status=RideStatus.PENDING,
         ).select_related("client")
         qs = review_access.same_side(qs, request.user)  # comptes d'examen à part
-        rides = nearby_pending(qs, worker) if is_courier else list(qs)
+        # Coursier : rayon de diffusion (la course qui lui est adressée reste visible) ;
+        # chauffeur : toutes les courses qui lui sont ouvertes, comme avant
+        rides = nearby_pending(qs, worker, direct_to_me=lambda r: r.preferred_courier_id == worker.pk) \
+            if is_courier else list(qs)
         return Response(self.get_serializer(rides, many=True).data)
 
     @action(detail=True, methods=["post"], permission_classes=[IsCourierOrDriver])

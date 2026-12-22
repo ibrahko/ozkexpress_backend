@@ -69,8 +69,9 @@ def nearby_workers(request):
     from apps.workforce.models import WorkerStatus
 
     model = Courier if request.dispatch_kind == "courier" else Driver
-    preferred = getattr(request, "preferred_courier_id", None)
-    if preferred:  # mode direct : seul le coursier choisi par le client
+    # preferred_courier_id (colis, course à moto) ou preferred_driver_id (chauffeur)
+    preferred = getattr(request, f"preferred_{request.dispatch_kind}_id", None)
+    if preferred:  # mode direct : seul le travailleur choisi par le client
         workers = model.objects.filter(pk=preferred)
     else:
         radius = getattr(request, "broadcast_radius_km", None) or 5

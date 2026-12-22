@@ -61,6 +61,8 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
     courier_location = serializers.SerializerMethodField()
     # Paiement direct au coursier : où envoyer l'argent (visible après acceptation)
     courier_momo = serializers.SerializerMethodField()
+    # Messages reçus pas encore lus (pastille sur le bouton « Message »)
+    unread_messages = serializers.SerializerMethodField()
 
     class Meta:
         model = ServiceRequest
@@ -75,7 +77,7 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
             "payment_received_at", "courier_momo",
             "status", "status_display",
             "accepted_at", "picked_up_at", "delivered_at", "cancelled_at",
-            "client_rating", "client_review", "created_at",
+            "client_rating", "client_review", "created_at", "unread_messages",
         ]
         read_only_fields = [
             "id", "status", "courier",
@@ -129,6 +131,12 @@ class ServiceRequestSerializer(serializers.ModelSerializer):
         ]
         label = " · ".join(p for p in parts if p)
         return label or None
+
+    def get_unread_messages(self, obj) -> int:
+        request = self.context.get("request")
+        if request is None or not obj.courier_id or obj.status in ("delivered", "cancelled"):
+            return 0  # pas de fil possible (ou terminé) : pas de requête inutile
+        return obj.messages.filter(read_at__isnull=True).exclude(sender_id=request.user.pk).count()
 
     def get_courier_location(self, obj):
         loc = obj.courier.last_known_location if obj.courier else None
@@ -203,6 +211,7 @@ class RideRequestSerializer(serializers.ModelSerializer):
             "pickup_address", "pickup_location",
             "dropoff_address", "dropoff_location",
             "passenger_count", "client_has_own_vehicle", "special_instructions",
+            "broadcast_radius_km", "preferred_courier", "preferred_driver",
             "estimated_price", "final_price", "distance_km", "duration_minutes", "tip_amount",
             "status", "status_display",
             "accepted_at", "started_at", "completed_at", "cancelled_at",
@@ -246,6 +255,18 @@ class RideRequestSerializer(serializers.ModelSerializer):
         if loc:
             return {"lat": loc.y, "lng": loc.x}
         return None
+
+    def validate(self, data):
+        # Course à moto → coursier ; chauffeur privé ou location → chauffeur
+        for_courier = not data.get("client_has_own_vehicle") and not data.get("fleet_rental")
+        if data.get("preferred_driver") and for_courier:
+            raise serializers.ValidationError({"preferred_driver": "Une course à moto est attribuée à un coursier."})
+        if data.get("preferred_courier") and not for_courier:
+            raise serializers.ValidationError({"preferred_courier": "Cette course est attribuée à un chauffeur."})
+        radius = data.get("broadcast_radius_km")
+        if radius is not None and not 1 <= radius <= 20:
+            raise serializers.ValidationError({"broadcast_radius_km": "Entre 1 et 20 km."})
+        return data
 
     def create(self, validated_data):
         from .pricing import compute_distance_km, compute_ride_price, snap_to_zone

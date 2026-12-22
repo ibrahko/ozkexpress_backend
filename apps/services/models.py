@@ -423,6 +423,19 @@ class RideRequest(AnnouncesToWorkers, BaseModel):
     )
     special_instructions = models.TextField(blank=True)
 
+    # Diffusion, comme pour les colis : rayon de départ (élargi avec le temps,
+    # voir nearby_pending) ou attribution directe au coursier / chauffeur choisi,
+    # seul à voir la course.
+    broadcast_radius_km = models.PositiveSmallIntegerField(default=5)
+    preferred_courier = models.ForeignKey(
+        "couriers.Courier", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="preferred_rides",
+    )
+    preferred_driver = models.ForeignKey(
+        "drivers.Driver", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="preferred_rides",
+    )
+
     # Tarification
     estimated_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     final_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
