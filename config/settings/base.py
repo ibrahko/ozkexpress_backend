@@ -240,12 +240,22 @@ SPECTACULAR_SETTINGS = {
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 CORS_ALLOW_CREDENTIALS = True
 
-# Cloudinary
-CLOUDINARY_CLOUD_NAME = env("CLOUDINARY_CLOUD_NAME", default="")
-CLOUDINARY_API_KEY = env("CLOUDINARY_API_KEY", default="")
-CLOUDINARY_API_SECRET = env("CLOUDINARY_API_SECRET", default="")
+# Cloudinary (photos et documents). Une valeur collée avec des espaces ou des
+# guillemets autour fausse la signature (« Invalid Signature ») : on les retire.
+def _clean(value: str) -> str:
+    return value.strip().strip("\"'").strip()
+
+
+CLOUDINARY_CLOUD_NAME = _clean(env("CLOUDINARY_CLOUD_NAME", default=""))
+CLOUDINARY_API_KEY = _clean(env("CLOUDINARY_API_KEY", default=""))
+CLOUDINARY_API_SECRET = _clean(env("CLOUDINARY_API_SECRET", default=""))
 if CLOUDINARY_CLOUD_NAME:
     DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
+    CLOUDINARY_STORAGE = {  # valeurs nettoyées, prioritaires sur les variables brutes
+        "CLOUD_NAME": CLOUDINARY_CLOUD_NAME,
+        "API_KEY": CLOUDINARY_API_KEY,
+        "API_SECRET": CLOUDINARY_API_SECRET,
+    }
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"

@@ -1,0 +1,21 @@
+{# Aperçu de la photo choisie, avant l'envoi : affichée depuis l'ordinateur, sans réseau. #}
+{# Styles en ligne : la feuille de style d'Unfold ne contient que ses propres classes. #}
+<div data-preview-for="{{ widget.attrs.id }}" style="display:none;margin-top:12px;max-width:320px">
+    <p style="margin:0 0 6px;font-size:13px;opacity:.75">Aperçu de la photo choisie : elle sera envoyée en cliquant sur « Enregistrer ».</p>
+    <img alt="Aperçu de la photo choisie" style="display:block;max-width:100%;max-height:260px;border-radius:8px;border:1px solid rgba(128,128,128,.3)">
+</div>
+<script>
+(function () {
+    var input = document.getElementById("{{ widget.attrs.id }}");
+    var box = document.querySelector('[data-preview-for="{{ widget.attrs.id }}"]');
+    if (!input || !box) return;
+    var image = box.querySelector("img");
+    input.addEventListener("change", function () {
+        var file = input.files && input.files[0];
+        if (image.src) URL.revokeObjectURL(image.src);
+        if (!file || file.type.indexOf("image/") !== 0) { box.style.display = "none"; image.removeAttribute("src"); return; }
+        image.src = URL.createObjectURL(file);
+        box.style.display = "block";
+    });
+})();
+</script>

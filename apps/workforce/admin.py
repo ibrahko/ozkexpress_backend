@@ -6,6 +6,7 @@ from unfold.decorators import action, display
 
 from .documents import due_documents, notify_review, reminder_days
 from .models import EXPIRING_DOCUMENTS, WorkerDocument
+from core.admin_widgets import PREVIEW_OVERRIDES
 
 REVIEW_FIELDS = {"is_verified", "rejection_reason"}
 
@@ -23,6 +24,7 @@ class ExpiryFilter(admin.SimpleListFilter):
 
 @admin.register(WorkerDocument)
 class WorkerDocumentAdmin(ModelAdmin):
+    formfield_overrides = PREVIEW_OVERRIDES  # aperçu de la photo choisie
     list_display = ["owner", "doc_type", "file_link", "verified_badge", "expires_at", "created_at", "verified_by"]
     list_filter = ["is_verified", ExpiryFilter, "doc_type", "content_type"]
     list_select_related = ["content_type", "verified_by"]

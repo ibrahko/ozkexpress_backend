@@ -1,0 +1,8 @@
+{% load static %}
+{% if widget.is_initial %}{% with name=widget.value.name|lower %}{% if ".jpg" in name or ".jpeg" in name or ".png" in name or ".webp" in name %}
+    <div class="mb-4 max-w-48">
+        <a href="{{ widget.value.url }}" target="_blank"><img src="{{ widget.value.url }}" alt="Photo enregistrée" class="block rounded-default"></a>
+    </div>
+{% endif %}{% endwith %}{% endif %}
+{% include "unfold/widgets/clearable_file_input_small.html" %}
+{% include "ozk_admin/_preview_script.html" %}

@@ -4,10 +4,12 @@ from unfold.decorators import display
 
 from apps.backoffice.utils import fcfa
 from .models import Vehicle, VehicleRental
+from core.admin_widgets import PREVIEW_OVERRIDES
 
 
 @admin.register(Vehicle)
 class VehicleAdmin(ModelAdmin):
+    formfield_overrides = PREVIEW_OVERRIDES  # aperçu de la photo choisie
     list_display = ["plate_number", "brand", "model", "vehicle_type", "status", "rate", "insurance_expiry"]
     list_filter = ["status", "vehicle_type", "requires_driver"]
     search_fields = ["plate_number", "brand", "model", "chassis_number"]

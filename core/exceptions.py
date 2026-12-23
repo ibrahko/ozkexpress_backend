@@ -20,13 +20,27 @@ def readable_message(detail) -> str:
     return str(detail)
 
 
+def is_storage_error(exc) -> bool:
+    try:
+        from cloudinary.exceptions import Error as CloudinaryError
+    except ImportError:  # pragma: no cover
+        return False
+    return isinstance(exc, CloudinaryError)
+
+
 def custom_exception_handler(exc, context):
     """
     Handler global d'exceptions DRF.
     Retourne toujours une réponse JSON structurée.
     """
+    # Cloudinary refuse l'envoi (réglages faux, service en panne) : message clair
+    # plutôt qu'une erreur 500 ; le détail reste dans les journaux du serveur
+    if is_storage_error(exc):
+        logger.error("Envoi de fichier refusé par Cloudinary : %s", exc)
+        exc = ServiceUnavailableError("Les photos et documents ne peuvent pas être enregistrés pour le moment. "
+                                      "Réessayez plus tard.")
     # Convertir les exceptions Django standard en DRF
-    if isinstance(exc, Http404):
+    elif isinstance(exc, Http404):
         from rest_framework.exceptions import NotFound
         exc = NotFound()
     elif isinstance(exc, PermissionDenied):

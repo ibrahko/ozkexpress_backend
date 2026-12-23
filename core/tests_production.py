@@ -77,7 +77,7 @@ class HealthCheckTests(TestCase):
         response = self.client.get("/health/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok", "service": "OzkExpress API",
-                                           "database": "ok", "cache": "ok"})
+                                           "database": "ok", "cache": "ok", "photos": "non configuré"})
 
     def test_cache_en_panne_503(self):
         with mock.patch("core.health.cache.set", side_effect=ConnectionError), \
