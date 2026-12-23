@@ -26,23 +26,13 @@ def _cache() -> bool:
 
 def _photos() -> str:
     """
-    Cloudinary accepte-t-il nos identifiants ? Informatif : ne fait pas échouer
-    le contrôle (un déploiement ne doit pas bloquer pour ça). Mis en cache 10 min.
+    Stockage des photos configuré (Cloudinary) ? Sans appel réseau : la fonction
+    d'administration de Cloudinary peut être refusée à une clé qui envoie très
+    bien les photos (fausse alerte). Un envoi refusé est signalé dans les
+    journaux et à l'app (message clair).
     """
     from django.conf import settings
-    if not getattr(settings, "CLOUDINARY_STORAGE", None):
-        return "non configuré"
-    state = cache.get("ozk:health:photos")
-    if state is None:
-        try:
-            import cloudinary.api
-            cloudinary.api.ping()
-            state = "ok"
-        except Exception as exc:
-            logger.error("Contrôle de santé : Cloudinary refuse l'accès (%s)", exc.__class__.__name__)
-            state = "erreur"
-        cache.set("ozk:health:photos", state, 600)
-    return state
+    return "configuré" if getattr(settings, "CLOUDINARY_STORAGE", None) else "non configuré"
 
 
 @never_cache
