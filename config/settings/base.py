@@ -246,9 +246,22 @@ def _clean(value: str) -> str:
     return value.strip().strip("\"'").strip()
 
 
-CLOUDINARY_CLOUD_NAME = _clean(env("CLOUDINARY_CLOUD_NAME", default=""))
-CLOUDINARY_API_KEY = _clean(env("CLOUDINARY_API_KEY", default=""))
-CLOUDINARY_API_SECRET = _clean(env("CLOUDINARY_API_SECRET", default=""))
+def _from_cloudinary_url(url: str):
+    """CLOUDINARY_URL = cloudinary://<API_KEY>:<API_SECRET>@<CLOUD_NAME> → (nom, clé, secret)."""
+    from urllib.parse import unquote, urlsplit
+    parts = urlsplit(url)
+    cloud = parts.netloc.rpartition("@")[2]  # sans mise en minuscules
+    return cloud, unquote(parts.username or ""), unquote(parts.password or "")
+
+
+# CLOUDINARY_URL (copiée telle quelle depuis Cloudinary) prime sur les 3 variables séparées
+CLOUDINARY_URL = _clean(env("CLOUDINARY_URL", default=""))
+if CLOUDINARY_URL:
+    CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET = _from_cloudinary_url(CLOUDINARY_URL)
+else:
+    CLOUDINARY_CLOUD_NAME = _clean(env("CLOUDINARY_CLOUD_NAME", default=""))
+    CLOUDINARY_API_KEY = _clean(env("CLOUDINARY_API_KEY", default=""))
+    CLOUDINARY_API_SECRET = _clean(env("CLOUDINARY_API_SECRET", default=""))
 if CLOUDINARY_CLOUD_NAME:
     DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
     CLOUDINARY_STORAGE = {  # valeurs nettoyées, prioritaires sur les variables brutes
