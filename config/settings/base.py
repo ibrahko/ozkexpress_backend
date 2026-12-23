@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from datetime import timedelta
 import environ
@@ -256,6 +257,17 @@ def _from_cloudinary_url(url: str):
 
 # CLOUDINARY_URL (copiée telle quelle depuis Cloudinary) prime sur les 3 variables séparées
 CLOUDINARY_URL = _clean(env("CLOUDINARY_URL", default=""))
+if CLOUDINARY_URL.upper().startswith("CLOUDINARY_URL="):  # ligne copiée en entier depuis Cloudinary
+    CLOUDINARY_URL = _clean(CLOUDINARY_URL.split("=", 1)[1])
+if CLOUDINARY_URL and not CLOUDINARY_URL.startswith("cloudinary://"):
+    sys.stderr.write("CLOUDINARY_URL ignorée : elle doit commencer par cloudinary://\n")
+    CLOUDINARY_URL = ""
+# La bibliothèque Cloudinary relit cette variable à son chargement et arrête le
+# serveur si elle est mal formée : on lui donne la valeur nettoyée (ou rien).
+if CLOUDINARY_URL:
+    os.environ["CLOUDINARY_URL"] = CLOUDINARY_URL
+else:
+    os.environ.pop("CLOUDINARY_URL", None)
 if CLOUDINARY_URL:
     CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET = _from_cloudinary_url(CLOUDINARY_URL)
 else:
